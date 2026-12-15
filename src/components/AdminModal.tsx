@@ -1,0 +1,527 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Crown,
+  ExternalLink,
+  File as FileIcon,
+  FolderOpen,
+  Hash,
+  KeyRound,
+  MessageSquare,
+  Pencil,
+  RefreshCw,
+  Shield,
+  Trash2,
+  Unlock,
+  UserCheck,
+  Users,
+  UserX,
+  X,
+} from 'lucide-react';
+import type { AdminOverview, Room, UserProfile } from '../types.ts';
+import { formatBytes, getInitials } from '../utils/format.ts';
+
+interface AdminModalProps {
+  sessionToken: string;
+  currentUserId: string;
+  users: UserProfile[];
+  onSetPasscode: (
+    passcode: string | null
+  ) => Promise<{ ok: boolean; passcode: string | null; error?: string }>;
+  onKickUser: (userId: string, userName: string) => void;
+  onUnkickUser: (userId: string) => Promise<void>;
+  onTransferHost: (userId: string) => Promise<string | null>;
+  onEditRoom: (room: Room) => void;
+  onPurgeChannel: (roomId: string) => Promise<string | null>;
+  onClose: () => void;
+}
+
+export const AdminModal: React.FC<AdminModalProps> = ({
+  sessionToken,
+  currentUserId,
+  users,
+  onSetPasscode,
+  onKickUser,
+  onUnkickUser,
+  onTransferHost,
+  onEditRoom,
+  onPurgeChannel,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'security' | 'members' | 'channels' | 'uploads'>('security');
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [passcodeMsg, setPasscodeMsg] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  const fetchOverview = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/admin/overview', {
+        headers: { 'x-session-token': sessionToken },
+      });
+      const data = (await res.json()) as AdminOverview & { error?: string };
+      if (!res.ok) {
+        setError(data.error || 'Could not load admin dashboard.');
+      } else {
+        setOverview(data);
+        setPasscodeInput(data.passcode ?? '');
+      }
+    } catch {
+      setError('Failed to connect to server.');
+    } finally {
+      setLoading(false);
+    }
+  }, [sessionToken]);
+
+  useEffect(() => {
+    void fetchOverview();
+  }, [fetchOverview]);
+
+  const handleSavePasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasscodeMsg(null);
+    const res = await onSetPasscode(passcodeInput.trim() || null);
+    if (res.ok) {
+      setPasscodeMsg(res.passcode ? 'Passcode updated.' : 'Passcode removed.');
+      void fetchOverview();
+    } else {
+      setPasscodeMsg(res.error || 'Could not update passcode.');
+    }
+  };
+
+  const handleDeleteUpload = async (filename: string) => {
+    if (!window.confirm(`Delete uploaded file "${filename}" permanently?`)) return;
+    const res = await fetch(`/api/admin/uploads/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+      headers: { 'x-session-token': sessionToken },
+    });
+    if (res.ok) {
+      void fetchOverview();
+    }
+  };
+
+  const handleCopyKey = async () => {
+    if (!overview?.hostRecoveryKey) return;
+    try {
+      await navigator.clipboard.writeText(overview.hostRecoveryKey);
+      setCopiedKey(true);
+      setTimeout(() => setCopiedKey(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const realUsers = users.filter((u) => u.id !== 'system');
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#18191d] shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-400">
+              <Shield className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-zinc-100">Host Admin Portal</h2>
+              <p className="text-xs text-zinc-400">
+                Manage passcode, members, channels, and local uploads
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void fetchOverview()}
+              title="Refresh data"
+              className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Stat Strip */}
+        {overview && (
+          <div className="grid grid-cols-2 gap-3 border-b border-zinc-800 bg-[#141519] px-6 py-3.5 sm:grid-cols-4">
+            <div className="rounded-xl border border-zinc-800/90 bg-[#18191d] px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <Users className="h-3.5 w-3.5 text-emerald-400" />
+                Members
+              </div>
+              <div className="mt-1 text-base font-semibold text-zinc-100">
+                {overview.stats.onlineUsers}{' '}
+                <span className="text-xs font-normal text-zinc-500">
+                  / {overview.stats.totalUsers} total
+                </span>
+              </div>
+            </div>
+            <div className="rounded-xl border border-zinc-800/90 bg-[#18191d] px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <Hash className="h-3.5 w-3.5 text-indigo-400" />
+                Channels
+              </div>
+              <div className="mt-1 text-base font-semibold text-zinc-100">
+                {overview.stats.channels}
+              </div>
+            </div>
+            <div className="rounded-xl border border-zinc-800/90 bg-[#18191d] px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <MessageSquare className="h-3.5 w-3.5 text-sky-400" />
+                Messages
+              </div>
+              <div className="mt-1 text-base font-semibold text-zinc-100">
+                {overview.stats.totalMessages}
+              </div>
+            </div>
+            <div className="rounded-xl border border-zinc-800/90 bg-[#18191d] px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
+                Uploads
+              </div>
+              <div className="mt-1 text-base font-semibold text-zinc-100">
+                {overview.stats.uploadCount}{' '}
+                <span className="text-xs font-normal text-zinc-500">
+                  ({formatBytes(overview.stats.uploadBytes)})
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Navigation Tabs */}
+        <div className="flex gap-1 border-b border-zinc-800 px-6 pt-2.5">
+          {(
+            [
+              { id: 'security', label: 'Security & Access' },
+              {
+                id: 'members',
+                label: `Members${overview?.kickedUsers.length ? ` (${overview.kickedUsers.length} kicked)` : ''}`,
+              },
+              { id: 'channels', label: 'Channels' },
+              {
+                id: 'uploads',
+                label: `Uploads (${overview?.stats.uploadCount ?? 0})`,
+              },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`rounded-t-lg px-3.5 py-2 text-xs font-medium transition ${
+                tab === t.id
+                  ? 'border-b-2 border-amber-400 bg-zinc-800/60 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-6">
+          {error && (
+            <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+              {error}
+            </div>
+          )}
+
+          {!overview ? (
+            <div className="py-12 text-center text-sm text-zinc-500">
+              {loading ? 'Loading admin overview...' : 'No data available.'}
+            </div>
+          ) : tab === 'security' ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-zinc-800 bg-[#111215] p-4">
+                <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-zinc-100">
+                  <KeyRound className="h-4 w-4 text-amber-400" />
+                  Server Join Passcode
+                </div>
+                <p className="mb-3 text-xs text-zinc-400">
+                  Require a PIN or passcode before new users on your Wi-Fi/LAN can enter chat.
+                </p>
+                <form onSubmit={handleSavePasscode} className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={passcodeInput}
+                    onChange={(e) => setPasscodeInput(e.target.value)}
+                    placeholder="Enter passcode (leave blank to disable)..."
+                    className="min-w-[200px] flex-1 rounded-xl border border-zinc-700/80 bg-[#18191d] px-3.5 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500"
+                  >
+                    Save Passcode
+                  </button>
+                  {overview.passcode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasscodeInput('');
+                        void onSetPasscode(null).then(() => {
+                          setPasscodeMsg('Passcode removed.');
+                          void fetchOverview();
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-700"
+                    >
+                      <Unlock className="h-3.5 w-3.5" />
+                      Turn Off
+                    </button>
+                  )}
+                </form>
+                {passcodeMsg && <p className="mt-2 text-xs text-emerald-400">{passcodeMsg}</p>}
+              </div>
+
+              <div className="rounded-xl border border-zinc-800 bg-[#111215] p-4">
+                <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-zinc-100">
+                  <Crown className="h-4 w-4 text-amber-400" />
+                  Host Recovery Key
+                </div>
+                <p className="mb-3 text-xs text-zinc-400">
+                  If you switch browsers or clear site data, open Profile Settings on any device and enter this key to reclaim Host privileges.
+                </p>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-[#18191d] px-3.5 py-2.5">
+                  <code className="font-mono text-sm text-amber-300">{overview.hostRecoveryKey}</code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyKey()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+                  >
+                    {copiedKey ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy Key
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : tab === 'members' ? (
+            <div className="space-y-5">
+              <div>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  Active Members ({realUsers.length})
+                </h3>
+                <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-[#111215]">
+                  {realUsers.map((u) => {
+                    const isSelf = u.id === currentUserId;
+                    return (
+                      <div key={u.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div
+                            className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                            style={{ backgroundColor: u.color }}
+                          >
+                            {getInitials(u.name)}
+                            <span
+                              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#111215] ${
+                                u.online ? 'bg-emerald-400' : 'bg-zinc-600'
+                              }`}
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 truncate text-sm font-medium text-zinc-100">
+                              <span className="truncate">{u.name}</span>
+                              {u.isHost && <Crown className="h-3.5 w-3.5 text-amber-400" />}
+                              {isSelf && <span className="text-xs text-zinc-500">(you)</span>}
+                            </div>
+                            <div className="text-[11px] text-zinc-500">
+                              {u.online ? 'Online' : 'Offline'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {!isSelf && (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Transfer Host privileges to ${u.name}?`)) {
+                                  void onTransferHost(u.id).then((err) => {
+                                    if (!err) onClose();
+                                  });
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
+                            >
+                              <Crown className="h-3 w-3 text-amber-400" />
+                              Make Host
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onKickUser(u.id, u.name);
+                                setTimeout(() => void fetchOverview(), 300);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                            >
+                              <UserX className="h-3 w-3" />
+                              Kick
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  Kicked Users ({overview.kickedUsers.length})
+                </h3>
+                {overview.kickedUsers.length === 0 ? (
+                  <p className="rounded-xl border border-zinc-800 bg-[#111215] px-4 py-4 text-xs text-zinc-500">
+                    No kicked users.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-[#111215]">
+                    {overview.kickedUsers.map((u) => (
+                      <div key={u.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-white opacity-60"
+                            style={{ backgroundColor: u.color }}
+                          >
+                            {getInitials(u.name)}
+                          </div>
+                          <span className="text-sm text-zinc-300">{u.name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onUnkickUser(u.id).then(() => {
+                              void fetchOverview();
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-300 hover:bg-emerald-500/20"
+                        >
+                          <UserCheck className="h-3.5 w-3.5" />
+                          Unkick
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : tab === 'channels' ? (
+            <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-[#111215]">
+              {overview.channels.map((ch) => (
+                <div key={ch.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Hash className="h-4 w-4 shrink-0 text-indigo-400" />
+                      <span className="font-medium text-zinc-100">{ch.name}</span>
+                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
+                        {ch.messageCount} msgs
+                      </span>
+                    </div>
+                    {ch.topic && <p className="mt-0.5 truncate pl-6 text-xs text-zinc-500">{ch.topic}</p>}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onEditRoom(ch);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ch.messageCount === 0}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Clear all ${ch.messageCount} messages in #${ch.name}? This cannot be undone.`
+                          )
+                        ) {
+                          void onPurgeChannel(ch.id).then(() => {
+                            void fetchOverview();
+                          });
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : overview.uploads.length === 0 ? (
+            <div className="rounded-xl border border-zinc-800 bg-[#111215] px-4 py-10 text-center text-xs text-zinc-500">
+              No uploaded files in <code className="text-zinc-400">data/uploads/</code>.
+            </div>
+          ) : (
+            <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-[#111215]">
+              {overview.uploads.map((f) => (
+                <div key={f.filename} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-800 text-zinc-400">
+                      <FileIcon className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm text-zinc-200">{f.filename}</div>
+                      <div className="text-[11px] text-zinc-500">
+                        {formatBytes(f.size)} · {new Date(f.createdAt).toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <a
+                      href={f.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      Open
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteUpload(f.filename)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,68 @@
+# Pulse Chat
+
+A lightweight, self-hosted chat application for small groups. Run it on one machine and anyone on your network can join in a browser — no accounts, no external services, no database server.
+
+Built with React 19, TypeScript, Tailwind CSS, Express, Socket.IO and Node's built-in SQLite (`node:sqlite`).
+
+## Features
+
+- **Channels and DMs** — create rooms, message individuals, edit/delete messages, reactions
+- **Real-time** — live updates via Socket.IO, typing/presence, notifications and sounds
+- **Rich messages** — Markdown, code blocks with syntax highlighting (highlight.js), code snippet cards, emoji and GIF picker
+- **File sharing** — drag-and-drop attachments up to 25 MB
+- **Access control** — optional server passcode, host recovery key, admin panel (users, rooms, message purge), kick/unkick, host transfer
+- **Zero-config storage** — everything in a single `data/chat.sqlite` file plus `data/uploads/`
+
+## Requirements
+
+- Node.js 22.5+ (for the built-in `node:sqlite` module)
+
+## Getting started
+
+```bash
+npm install
+
+# development (Tailwind watch + esbuild watch + server restart on change)
+npm run dev
+
+# production
+npm run host
+```
+
+Then open http://localhost:3000. The server also prints a LAN URL you can share with anyone on the same Wi-Fi/network.
+
+### Server options
+
+You can set the passcode and host recovery key at startup:
+
+```bash
+npm start -- --passcode=letmein --host-secret=supersecret
+```
+
+- `PORT` environment variable overrides the default port (3000)
+- `--passcode=<value>` (or `--passcode <value>`) requires the passcode to join
+- `--host-secret=<value>` (or `--host-secret <value>`) sets the host recovery key
+
+## Scripts
+
+| Script | Description |
+| --- | --- |
+| `npm run dev` | Watch CSS, JS (esbuild) and server restarts concurrently |
+| `npm run host` | Full build (`tsc --noEmit` + CSS + JS) and start the server |
+| `npm run build` | Type-check and build CSS/JS into `dist/` |
+| `npm start` | Start the server without rebuilding |
+
+## Project structure
+
+```
+server/          Express + Socket.IO server (index.ts), SQLite storage (db.ts)
+src/             React app (App.tsx, components/, utils/)
+scripts/         esbuild build script
+dist/            Build output (gitignored)
+data/            SQLite database and uploaded files (gitignored)
+```
+
+## Notes
+
+- All data lives in `data/` — back up that folder to keep your chat history and uploads.
+- `dist/` and `data/` are gitignored; node_modules must be installed locally.

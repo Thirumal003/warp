@@ -1,0 +1,96 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+}
+
+/* Custom sleek dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(161, 161, 170, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(161, 161, 170, 0.38);
+}
+
+/* VS Code / GitHub Dark inspired highlight.js tokens */
+.hljs-comment,
+.hljs-quote {
+  color: #71717a;
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst {
+  color: #c084fc;
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-tag .hljs-attr {
+  color: #f59e0b;
+}
+
+.hljs-string,
+.hljs-doctag {
+  color: #34d399;
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-selector-id {
+  color: #60a5fa;
+}
+
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-built_in {
+  color: #22d3ee;
+}
+
+.hljs-tag,
+.hljs-name,
+.hljs-attribute {
+  color: #f472b6;
+}
+
+.hljs-regexp,
+.hljs-link {
+  color: #fb923c;
+}
+
+.hljs-symbol,
+.hljs-bullet,
+.hljs-meta {
+  color: #a78bfa;
+}
+
+.hljs-addition {
+  color: #4ade80;
+  background-color: rgba(74, 222, 128, 0.1);
+}
+
+.hljs-deletion {
+  color: #fb7185;
+  background-color: rgba(251, 113, 133, 0.1);
+}
