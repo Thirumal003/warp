@@ -51,6 +51,11 @@ npm start -- --passcode=letmein --host-secret=supersecret
 | `npm run host` | Full build (`tsc --noEmit` + CSS + JS) and start the server |
 | `npm run build` | Type-check and build CSS/JS into `dist/` |
 | `npm start` | Start the server without rebuilding |
+| `npm test` | Run the test suite (Node test runner, no extra deps) |
+
+## Testing
+
+Tests live next to the code they cover (`server/db.test.ts`, `src/utils/format.test.ts`) and use Node's built-in test runner. Database tests automatically run against a throwaway SQLite file in the OS temp directory — the server reads its data directory from the `DATA_DIR` environment variable (defaulting to `./data`), so tests never touch your real chat history or uploads.
 
 ## Project structure
 

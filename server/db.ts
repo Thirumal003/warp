@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { AdminChannelInfo, Attachment, ChatMessage, CodeSnippet, MessageReaction, ReplyPreview, Room, UserProfile } from './types.ts';
 
-const dataDir = path.resolve(process.cwd(), 'data');
+const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), 'data'));
 fs.mkdirSync(dataDir, { recursive: true });
 
 const dbPath = path.join(dataDir, 'chat.sqlite');
