@@ -72,7 +72,7 @@ export const JoinModal: React.FC<JoinModalProps> = ({
           </div>
           <div>
             <h1 className="text-lg font-semibold text-zinc-100">
-              {isEditing ? 'Edit your profile' : 'Join PulseChat'}
+              {isEditing ? 'Edit your profile' : 'Join Warp'}
             </h1>
             <p className="text-xs text-zinc-400">
               {isEditing

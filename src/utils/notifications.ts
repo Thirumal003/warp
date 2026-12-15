@@ -56,7 +56,7 @@ export async function showDesktopNotification(params: {
         actions?: Array<{ action: string; title: string; type?: string; placeholder?: string }>;
       } = {
         body: params.body,
-        tag: `pulsechat-${params.roomId}`,
+        tag: `warp-${params.roomId}`,
         renotify: true,
         data: { roomId: params.roomId, messageId: params.messageId },
         actions: [
@@ -84,7 +84,7 @@ export async function showDesktopNotification(params: {
         // Fallback without actions if platform rejects action options
         await reg.showNotification(params.title, {
           body: params.body,
-          tag: `pulsechat-${params.roomId}`,
+          tag: `warp-${params.roomId}`,
           data: { roomId: params.roomId, messageId: params.messageId },
         });
         return;
@@ -97,7 +97,7 @@ export async function showDesktopNotification(params: {
   try {
     const n = new Notification(params.title, {
       body: params.body,
-      tag: `pulsechat-${params.roomId}`,
+      tag: `warp-${params.roomId}`,
     });
     n.onclick = () => {
       window.focus();

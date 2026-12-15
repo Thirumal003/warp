@@ -210,9 +210,9 @@ function seedDefaults(): void {
     crypto.randomUUID(),
     'general',
     'system',
-    'PulseBot',
+    'WarpBot',
     '#6366f1',
-    'Welcome to **PulseChat**! Anyone on your local network can open the **Share LAN Link** URL in the top bar to join this room in real time.',
+    'Welcome to **Warp**! Anyone on your local network can open the **Share LAN Link** URL in the top bar to join this room in real time.',
     now
   );
 }

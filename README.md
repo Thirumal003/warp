@@ -1,4 +1,4 @@
-# Pulse Chat
+# Warp
 
 A lightweight, self-hosted chat application for small groups. Run it on one machine and anyone on your network can join in a browser — no accounts, no external services, no database server.
 

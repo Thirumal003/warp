@@ -18,9 +18,9 @@ import {
 } from './utils/notifications.ts';
 import { playNotificationChime } from './utils/sound.ts';
 
-const IDENTITY_STORAGE_KEY = 'pulsechat_identity_v2';
-const SOUND_STORAGE_KEY = 'pulsechat_sound_v1';
-const DESKTOP_NOTIF_STORAGE_KEY = 'pulsechat_desktop_notif_v1';
+const IDENTITY_STORAGE_KEY = 'warp_identity_v2';
+const SOUND_STORAGE_KEY = 'warp_sound_v1';
+const DESKTOP_NOTIF_STORAGE_KEY = 'warp_desktop_notif_v1';
 
 function loadStoredIdentity(): LocalIdentity | null {
   try {
@@ -516,7 +516,7 @@ export function App() {
   };
 
   const handleKickUser = (targetUserId: string, targetName: string) => {
-    if (!window.confirm(`Kick ${targetName} from PulseChat?`)) return;
+    if (!window.confirm(`Kick ${targetName} from Warp?`)) return;
     socketRef.current?.emit('user:kick', { targetUserId });
   };
 

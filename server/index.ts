@@ -874,7 +874,7 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   const activePasscode = getPasscode();
   const hostKey = getHostRecoveryKey();
   console.log('');
-  console.log('  PulseChat server is running!');
+  console.log('  Warp server is running!');
   console.log(`  Local:    http://localhost:${PORT}`);
   if (lanUrls.length > 0) {
     for (const url of lanUrls) {
