@@ -8,7 +8,9 @@ import { Server } from 'socket.io';
 import {
   authenticateOrCreateUser,
   claimHostWithKey,
+  createBot,
   createChannel,
+  deleteBot,
   deleteChannel,
   deleteMessage,
   editMessage,
@@ -25,6 +27,7 @@ import {
   getUserByToken,
   insertMessage,
   kickUser,
+  listBots,
   purgeChannelMessages,
   renameChannel,
   setHostRecoveryKey,
@@ -269,6 +272,134 @@ app.delete('/api/admin/uploads/:filename', (req, res) => {
   fs.unlinkSync(targetPath);
   res.json({ ok: true });
 });
+
+function requireHost(req: express.Request, res: express.Response): req is express.Request & { headers: { 'x-session-token': string } } {
+  const token = String(req.headers['x-session-token'] || '');
+  const user = getUserByToken(token);
+  if (!user || user.kicked || !user.isHost) {
+    res.status(403).json({ ok: false, error: 'Host privileges required.' });
+    return false;
+  }
+  return true;
+}
+
+app.get('/api/admin/bots', (req, res) => {
+  if (!requireHost(req, res)) return;
+  res.json({ ok: true, bots: listBots() });
+});
+
+app.post('/api/admin/bots', (req, res) => {
+  if (!requireHost(req, res)) return;
+  try {
+    const { name, color, provider, baseUrl, model } = req.body ?? {};
+    if (provider !== 'ollama' && provider !== 'openai') {
+      res.status(400).json({ ok: false, error: 'Provider must be "ollama" or "openai".' });
+      return;
+    }
+    const bot = createBot({
+      name: String(name || ''),
+      color: /^#[0-9a-f]{6}$/i.test(String(color)) ? String(color) : '#8b5cf6',
+      provider,
+      baseUrl: String(baseUrl || ''),
+      model: String(model || ''),
+    });
+    res.json({ ok: true, bot });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Invalid bot config.' });
+  }
+});
+
+app.delete('/api/admin/bots/:userId', (req, res) => {
+  if (!requireHost(req, res)) return;
+  const ok = deleteBot(String(req.params.userId || ''));
+  if (!ok) {
+    res.status(404).json({ ok: false, error: 'Bot not found.' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+async function generateAiReply(
+  io: Server,
+  room: Room,
+  bot: import('./db.ts').AiBot,
+  history: ReturnType<typeof getMessages>
+): Promise<void> {
+  const botIds = new Set(listBots().map((b) => b.userId));
+  const context = history
+    .filter((m) => !m.deleted && m.content.trim())
+    .slice(-20)
+    .map((m) => ({
+      role: botIds.has(m.authorId) ? ('assistant' as const) : ('user' as const),
+      content: `${m.authorName}: ${m.content}`,
+    }));
+
+  const messages = [
+    {
+      role: 'system' as const,
+      content: `You are ${bot.name}, a helpful member of a small group chat called Warp. Keep replies concise and conversational. The "Name:" prefixes identify different people in the chat.`,
+    },
+    ...context.map((m) => ({ role: m.role, content: m.content })),
+  ];
+
+  const url =
+    bot.provider === 'ollama'
+      ? `${bot.baseUrl}/api/chat`
+      : `${bot.baseUrl}/v1/chat/completions`;
+  const body =
+    bot.provider === 'ollama'
+      ? { model: bot.model, messages, stream: false }
+      : { model: bot.model, messages, stream: false };
+
+  let replyText: string | null = null;
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!response.ok) {
+      console.error(`AI request to ${url} failed: HTTP ${response.status}`);
+      return;
+    }
+    const data = (await response.json()) as {
+      message?: { content?: string };
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    replyText =
+      (bot.provider === 'ollama' ? data.message?.content : data.choices?.[0]?.message?.content) ??
+      null;
+  } catch (err) {
+    console.error(`AI request to ${url} failed:`, err instanceof Error ? err.message : err);
+    return;
+  }
+
+  if (!replyText || !replyText.trim()) return;
+
+  const reply = insertMessage({
+    roomId: room.id,
+    authorId: bot.userId,
+    authorName: bot.name,
+    authorColor: bot.color,
+    content: replyText,
+  });
+  io.to(`room:${room.id}`).emit('message:new', reply);
+}
+
+function pickBotForReply(room: Room, content: string): import('./db.ts').AiBot | null {
+  const bots = listBots();
+
+  if (room.type === 'dm' && room.dmKey) {
+    const dmUserIds = room.dmKey.split('::');
+    const dmBot = bots.find((b) => dmUserIds.includes(b.userId));
+    if (dmBot) return dmBot;
+  }
+
+  const lower = content.toLowerCase();
+  const mentioned = bots.find((b) => lower.includes(`@${b.name.toLowerCase()}`));
+  return mentioned ?? null;
+}
 
 app.use(
   (
@@ -737,6 +868,27 @@ io.on('connection', (socket) => {
           isTyping: false,
         });
         ack?.({ ok: true });
+
+        const bot = pickBotForReply(room, message.content);
+        if (bot && bot.userId !== userId) {
+          io.to(`room:${room.id}`).emit('typing:update', {
+            roomId: room.id,
+            userId: bot.userId,
+            userName: bot.name,
+            isTyping: true,
+          });
+          const history = getMessages(room.id, 40);
+          generateAiReply(io, room, bot, history)
+            .catch((err) => console.error('AI reply failed:', err))
+            .finally(() => {
+              io.to(`room:${room.id}`).emit('typing:update', {
+                roomId: room.id,
+                userId: bot.userId,
+                userName: bot.name,
+                isTyping: false,
+              });
+            });
+        }
       } catch (err) {
         ack?.({ ok: false, error: err instanceof Error ? err.message : 'Failed to send.' });
       }

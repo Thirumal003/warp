@@ -65,6 +65,15 @@ db.exec(`
     PRIMARY KEY (message_id, user_id, emoji),
     FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS ai_bots (
+    user_id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL CHECK(provider IN ('ollama', 'openai')),
+    base_url TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
 `);
 
 const messageColumns = db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>;
@@ -357,8 +366,84 @@ export function transferHost(fromUserId: string, toUserId: string): boolean {
   return true;
 }
 
-export function purgeChannelMessages(roomId: string): boolean {
-  const room = getRoomById(roomId);
+export interface AiBot {
+  userId: string;
+  name: string;
+  color: string;
+  provider: 'ollama' | 'openai';
+  baseUrl: string;
+  model: string;
+}
+
+export function listBots(): AiBot[] {
+  const rows = db
+    .prepare(
+      `SELECT b.user_id, u.name, u.color, b.provider, b.base_url, b.model
+       FROM ai_bots b JOIN users u ON u.id = b.user_id
+       WHERE u.kicked = 0
+       ORDER BY b.created_at ASC`
+    )
+    .all() as Array<{
+    user_id: string;
+    name: string;
+    color: string;
+    provider: 'ollama' | 'openai';
+    base_url: string;
+    model: string;
+  }>;
+
+  return rows.map((r) => ({
+    userId: r.user_id,
+    name: r.name,
+    color: r.color,
+    provider: r.provider,
+    baseUrl: r.base_url,
+    model: r.model,
+  }));
+}
+
+export function getBotByUserId(userId: string): AiBot | null {
+  return listBots().find((b) => b.userId === userId) ?? null;
+}
+
+export function createBot(params: {
+  name: string;
+  color: string;
+  provider: 'ollama' | 'openai';
+  baseUrl: string;
+  model: string;
+}): AiBot {
+  const name = params.name.trim();
+  if (!name) throw new Error('Bot name is required.');
+  if (name.length > 32) throw new Error('Bot name is too long (max 32 characters).');
+
+  const nameTaken = db
+    .prepare('SELECT id FROM users WHERE LOWER(name) = LOWER(?)')
+    .get(name);
+  if (nameTaken) throw new Error(`The name "${name}" is already in use.`);
+
+  const baseUrl = params.baseUrl.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/.+/.test(baseUrl)) throw new Error('Base URL must be an http(s) URL.');
+  const model = params.model.trim();
+  if (!model) throw new Error('Model name is required.');
+
+  const userId = crypto.randomUUID();
+  db.prepare(
+    'INSERT INTO users (id, name, color, is_host, kicked, last_seen) VALUES (?, ?, ?, 0, 0, ?)'
+  ).run(userId, name, params.color, Date.now());
+  db.prepare(
+    'INSERT INTO ai_bots (user_id, provider, base_url, model, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(userId, params.provider, baseUrl, model, Date.now());
+
+  return { userId, name, color: params.color, provider: params.provider, baseUrl, model };
+}
+
+export function deleteBot(userId: string): boolean {
+  const info = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  return info.changes > 0;
+}
+
+export function purgeChannelMessages(roomId: string): boolean {  const room = getRoomById(roomId);
   if (!room || room.type !== 'channel') return false;
   db.prepare('DELETE FROM messages WHERE room_id = ?').run(roomId);
   return true;

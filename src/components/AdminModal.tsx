@@ -18,7 +18,7 @@ import {
   UserX,
   X,
 } from 'lucide-react';
-import type { AdminOverview, Room, UserProfile } from '../types.ts';
+import type { AdminOverview, AiBotConfig, Room, UserProfile } from '../types.ts';
 import { formatBytes, getInitials } from '../utils/format.ts';
 
 interface AdminModalProps {
@@ -46,7 +46,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   onPurgeChannel,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'security' | 'members' | 'channels' | 'uploads'>('security');
+  const [tab, setTab] = useState<'security' | 'members' | 'channels' | 'uploads' | 'ai'>('security');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +54,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [passcodeInput, setPasscodeInput] = useState('');
   const [passcodeMsg, setPasscodeMsg] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
+  const [bots, setBots] = useState<AiBotConfig[]>([]);
+  const [botMsg, setBotMsg] = useState<string | null>(null);
+  const [botName, setBotName] = useState('');
+  const [botProvider, setBotProvider] = useState<'ollama' | 'openai'>('ollama');
+  const [botBaseUrl, setBotBaseUrl] = useState('');
+  const [botModel, setBotModel] = useState('');
 
   const fetchOverview = useCallback(async () => {
     setLoading(true);
@@ -79,6 +85,60 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   useEffect(() => {
     void fetchOverview();
   }, [fetchOverview]);
+
+  const fetchBots = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/bots', {
+        headers: { 'x-session-token': sessionToken },
+      });
+      const data = (await res.json()) as { bots?: AiBotConfig[] };
+      setBots(data.bots ?? []);
+    } catch {
+      setBots([]);
+    }
+  }, [sessionToken]);
+
+  useEffect(() => {
+    void fetchBots();
+  }, [fetchBots]);
+
+  const handleAddBot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBotMsg(null);
+    try {
+      const res = await fetch('/api/admin/bots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-session-token': sessionToken },
+        body: JSON.stringify({
+          name: botName.trim(),
+          provider: botProvider,
+          baseUrl: botBaseUrl.trim(),
+          model: botModel.trim(),
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setBotMsg(data.error || 'Could not add bot.');
+        return;
+      }
+      setBotMsg(`Bot "${botName.trim()}" added. Ping it with @${botName.trim()}.`);
+      setBotName('');
+      setBotBaseUrl('');
+      setBotModel('');
+      void fetchBots();
+    } catch {
+      setBotMsg('Failed to connect to server.');
+    }
+  };
+
+  const handleRemoveBot = async (userId: string, name: string) => {
+    if (!window.confirm(`Remove AI member "${name}"?`)) return;
+    await fetch(`/api/admin/bots/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+      headers: { 'x-session-token': sessionToken },
+    });
+    void fetchBots();
+  };
 
   const handleSavePasscode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,6 +266,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               { id: 'security', label: 'Security & Access' },
               { id: 'members', label: 'Members' },
               { id: 'channels', label: 'Channels' },
+              { id: 'ai', label: 'AI Members' },
               {
                 id: 'uploads',
                 label: `Uploads (${overview?.stats.uploadCount ?? 0})`,
@@ -384,6 +445,105 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 </div>
               </div>
 
+            </div>
+          ) : tab === 'ai' ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-zinc-800 bg-[#111215] p-4">
+                <div className="mb-1.5 text-sm font-medium text-zinc-100">AI Members</div>
+                <p className="text-xs text-zinc-500">
+                  Connect a local Ollama or OpenAI-compatible server (llama.cpp, LM Studio, vLLM).
+                  Members appear in chat like people — ping them with <span className="text-zinc-300">@Name</span> in
+                  any channel, or message them directly.
+                </p>
+                {bots.length > 0 && (
+                  <div className="mt-3 divide-y divide-zinc-800/80 rounded-xl border border-zinc-800">
+                    {bots.map((bot) => (
+                      <div key={bot.userId} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <div
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+                              style={{ backgroundColor: bot.color }}
+                            >
+                              {bot.name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <span className="text-sm font-medium text-zinc-100">{bot.name}</span>
+                            <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
+                              {bot.provider} · {bot.model}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate pl-9 text-xs text-zinc-500">{bot.baseUrl}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveBot(bot.userId, bot.name)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <form onSubmit={handleAddBot} className="rounded-xl border border-zinc-800 bg-[#111215] p-4">
+                <div className="mb-3 text-sm font-medium text-zinc-100">Add AI member</div>
+                {botMsg && (
+                  <div className="mb-3 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-xs text-zinc-300">
+                    {botMsg}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-zinc-400">Name</span>
+                    <input
+                      value={botName}
+                      onChange={(e) => setBotName(e.target.value)}
+                      placeholder="LlamaBot"
+                      maxLength={32}
+                      className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-zinc-400">Provider</span>
+                    <select
+                      value={botProvider}
+                      onChange={(e) => setBotProvider(e.target.value as 'ollama' | 'openai')}
+                      className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                    >
+                      <option value="ollama">Ollama (/api/chat)</option>
+                      <option value="openai">OpenAI-compatible (/v1/chat/completions)</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-zinc-400">Base URL</span>
+                    <input
+                      value={botBaseUrl}
+                      onChange={(e) => setBotBaseUrl(e.target.value)}
+                      placeholder="http://192.168.1.50:11434"
+                      className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-zinc-400">Model</span>
+                    <input
+                      value={botModel}
+                      onChange={(e) => setBotModel(e.target.value)}
+                      placeholder="llama3.2"
+                      className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  disabled={!botName.trim() || !botBaseUrl.trim() || !botModel.trim()}
+                  className="mt-3 rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-900 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Add bot
+                </button>
+              </form>
             </div>
           ) : tab === 'channels' ? (
             <div className="divide-y divide-zinc-800/80 rounded-xl border border-zinc-800 bg-[#111215]">

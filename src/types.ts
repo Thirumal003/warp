@@ -74,6 +74,15 @@ export interface UploadedFileInfo {
   createdAt: number;
 }
 
+export interface AiBotConfig {
+  userId: string;
+  name: string;
+  color: string;
+  provider: 'ollama' | 'openai';
+  baseUrl: string;
+  model: string;
+}
+
 export interface AdminChannelInfo extends Room {
   messageCount: number;
 }
