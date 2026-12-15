@@ -345,12 +345,6 @@ export function kickUser(targetUserId: string): { ok: boolean; deletedDmRoomIds:
   return { ok: info.changes > 0, deletedDmRoomIds };
 }
 
-export function unkickUser(targetUserId: string): boolean {
-  if (!targetUserId) return false;
-  const info = db.prepare('UPDATE users SET kicked = 0 WHERE id = ?').run(targetUserId);
-  return info.changes > 0;
-}
-
 export function transferHost(fromUserId: string, toUserId: string): boolean {
   if (!toUserId || toUserId === 'system' || fromUserId === toUserId) return false;
   const target = db
@@ -363,23 +357,6 @@ export function transferHost(fromUserId: string, toUserId: string): boolean {
   return true;
 }
 
-export function getKickedUsers(): UserProfile[] {
-  const rows = db
-    .prepare(
-      'SELECT id, name, color, is_host, last_seen FROM users WHERE kicked = 1 ORDER BY last_seen DESC'
-    )
-    .all() as Array<{ id: string; name: string; color: string; is_host: number; last_seen: number }>;
-
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    color: r.color,
-    isHost: false,
-    online: false,
-    lastSeen: r.last_seen,
-  }));
-}
-
 export function purgeChannelMessages(roomId: string): boolean {
   const room = getRoomById(roomId);
   if (!room || room.type !== 'channel') return false;
@@ -389,7 +366,6 @@ export function purgeChannelMessages(roomId: string): boolean {
 
 export function getAdminDbSummary(): {
   totalUsers: number;
-  kickedUsers: UserProfile[];
   channels: AdminChannelInfo[];
   totalMessages: number;
 } {
@@ -424,7 +400,6 @@ export function getAdminDbSummary(): {
 
   return {
     totalUsers: totalUsersRow.count,
-    kickedUsers: getKickedUsers(),
     channels: channelRows.map((c) => ({
       id: c.id,
       name: c.name,

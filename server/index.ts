@@ -32,7 +32,6 @@ import {
   toggleReaction,
   touchUser,
   transferHost,
-  unkickUser,
 } from './db.ts';
 import type { AdminOverview, Attachment, CodeSnippet, Room, ServerInfo, UploadedFileInfo } from './types.ts';
 
@@ -233,7 +232,6 @@ app.get('/api/admin/overview', (req, res) => {
     stats: {
       totalUsers: dbSummary.totalUsers,
       onlineUsers: getOnlineUserIds().size,
-      kickedUsers: dbSummary.kickedUsers.length,
       channels: dbSummary.channels.length,
       totalMessages: dbSummary.totalMessages,
       uploadCount: uploads.length,
@@ -241,7 +239,6 @@ app.get('/api/admin/overview', (req, res) => {
     },
     passcode: getPasscode(),
     hostRecoveryKey: getHostRecoveryKey(),
-    kickedUsers: dbSummary.kickedUsers,
     channels: dbSummary.channels,
     uploads,
   };
@@ -589,26 +586,6 @@ io.on('connection', (socket) => {
       const allSockets = await io.fetchSockets();
       for (const s of allSockets) {
         s.data.isHost = s.data.userId === userId;
-      }
-      broadcastUsers();
-      ack?.({ ok: true });
-    }
-  );
-
-  socket.on(
-    'admin:unkick',
-    (
-      payload: { targetUserId: string },
-      ack?: (res: { ok: boolean; error?: string }) => void
-    ) => {
-      if (!socket.data.userId || !socket.data.isHost) {
-        ack?.({ ok: false, error: 'Host privileges required.' });
-        return;
-      }
-      const ok = unkickUser(payload.targetUserId);
-      if (!ok) {
-        ack?.({ ok: false, error: 'User not found.' });
-        return;
       }
       broadcastUsers();
       ack?.({ ok: true });

@@ -82,7 +82,6 @@ export interface AdminOverview {
   stats: {
     totalUsers: number;
     onlineUsers: number;
-    kickedUsers: number;
     channels: number;
     totalMessages: number;
     uploadCount: number;
@@ -90,7 +89,6 @@ export interface AdminOverview {
   };
   passcode: string | null;
   hostRecoveryKey: string;
-  kickedUsers: UserProfile[];
   channels: AdminChannelInfo[];
   uploads: UploadedFileInfo[];
 }

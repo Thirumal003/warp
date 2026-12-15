@@ -555,12 +555,6 @@ export function App() {
     });
   };
 
-  const handleUnkickUser = (targetUserId: string): Promise<void> => {
-    return new Promise((resolve) => {
-      socketRef.current?.emit('admin:unkick', { targetUserId }, () => resolve());
-    });
-  };
-
   const handleTransferHost = (targetUserId: string): Promise<string | null> => {
     return new Promise((resolve) => {
       socketRef.current?.emit(
@@ -776,7 +770,6 @@ export function App() {
           users={users}
           onSetPasscode={handleSetPasscode}
           onKickUser={handleKickUser}
-          onUnkickUser={handleUnkickUser}
           onTransferHost={handleTransferHost}
           onEditRoom={(r) => setEditingRoom(r)}
           onPurgeChannel={handlePurgeChannel}
