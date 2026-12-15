@@ -62,6 +62,10 @@ dist/            Build output (gitignored)
 data/            SQLite database and uploaded files (gitignored)
 ```
 
+## License
+
+Warp is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) — you may use, modify, and share it for **noncommercial purposes only**. Commercial use requires a separate license from the copyright holder.
+
 ## Notes
 
 - All data lives in `data/` — back up that folder to keep your chat history and uploads.
