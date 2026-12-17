@@ -57,6 +57,20 @@ npm start -- --passcode=letmein --host-secret=supersecret
 
 Tests live next to the code they cover (`server/db.test.ts`, `src/utils/format.test.ts`) and use Node's built-in test runner. Database tests automatically run against a throwaway SQLite file in the OS temp directory — the server reads its data directory from the `DATA_DIR` environment variable (defaulting to `./data`), so tests never touch your real chat history or uploads.
 
+## Running with Docker
+
+```bash
+docker compose up -d
+```
+
+That builds the image, starts Warp on port 3000, and keeps all chat history and uploads in the `warp-data` volume. To pass server options, edit the commented `command:` line in `docker-compose.yml`, or run the image directly:
+
+```bash
+docker run -d -p 3000:3000 -v warp-data:/app/data thirumal003/warp
+```
+
+The image is a two-stage build: the frontend is compiled in a full Node image, then copied into a slim runtime image containing only production dependencies and the server.
+
 ## Project structure
 
 ```

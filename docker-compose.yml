@@ -1,0 +1,13 @@
+services:
+  warp:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - warp-data:/app/data
+    restart: unless-stopped
+    # Uncomment to require a join passcode / set the host recovery key:
+    # command: npm start -- --passcode=letmein --host-secret=supersecret
+
+volumes:
+  warp-data:
