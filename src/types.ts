@@ -3,6 +3,7 @@ export interface UserProfile {
   name: string;
   color: string;
   isHost: boolean;
+  isBot: boolean;
   online: boolean;
   lastSeen: number;
 }
@@ -81,6 +82,7 @@ export interface AiBotConfig {
   provider: 'ollama' | 'openai';
   baseUrl: string;
   model: string;
+  hasApiKey: boolean;
 }
 
 export interface AdminChannelInfo extends Room {

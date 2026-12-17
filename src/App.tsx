@@ -701,6 +701,7 @@ export function App() {
         room={activeRoom}
         dmPeer={dmPeer}
         messages={activeMessages}
+        users={users}
         loadingHistory={Boolean(activeRoom && loadingRooms[activeRoom.id])}
         currentUser={identity}
         typingUsers={typingUsers}

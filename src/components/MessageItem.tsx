@@ -28,6 +28,7 @@ interface MessageItemProps {
   message: ChatMessage;
   compact: boolean;
   isOwn: boolean;
+  isBot?: boolean;
   canModerate: boolean;
   currentUserId: string;
   onReply: (message: ChatMessage) => void;
@@ -118,6 +119,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   message,
   compact,
   isOwn,
+  isBot = false,
   canModerate,
   currentUserId,
   onReply,
@@ -176,6 +178,11 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             {message.authorId === 'system' && (
               <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-300">
                 Bot
+              </span>
+            )}
+            {isBot && message.authorId !== 'system' && (
+              <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-300">
+                AI
               </span>
             )}
             <span className="text-[11px] text-zinc-500">{formatTime(message.createdAt)}</span>

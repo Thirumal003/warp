@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AdminOverview, AiBotConfig, Room, UserProfile } from '../types.ts';
-import { formatBytes, getInitials } from '../utils/format.ts';
+import { AVATAR_COLORS, formatBytes, getInitials } from '../utils/format.ts';
 
 interface AdminModalProps {
   sessionToken: string;
@@ -60,6 +60,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [botProvider, setBotProvider] = useState<'ollama' | 'openai'>('ollama');
   const [botBaseUrl, setBotBaseUrl] = useState('');
   const [botModel, setBotModel] = useState('');
+  const [botColor, setBotColor] = useState(AVATAR_COLORS[1]);
+  const [botApiKey, setBotApiKey] = useState('');
+  const [editingBotId, setEditingBotId] = useState<string | null>(null);
+  const [editProvider, setEditProvider] = useState<'ollama' | 'openai'>('ollama');
+  const [editBaseUrl, setEditBaseUrl] = useState('');
+  const [editModel, setEditModel] = useState('');
+  const [editColor, setEditColor] = useState(AVATAR_COLORS[1]);
+  const [editApiKey, setEditApiKey] = useState('');
+  const [clearApiKey, setClearApiKey] = useState(false);
 
   const fetchOverview = useCallback(async () => {
     setLoading(true);
@@ -114,6 +123,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           provider: botProvider,
           baseUrl: botBaseUrl.trim(),
           model: botModel.trim(),
+          color: botColor,
+          apiKey: botApiKey.trim(),
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
@@ -125,6 +136,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       setBotName('');
       setBotBaseUrl('');
       setBotModel('');
+      setBotApiKey('');
       void fetchBots();
     } catch {
       setBotMsg('Failed to connect to server.');
@@ -137,8 +149,68 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       method: 'DELETE',
       headers: { 'x-session-token': sessionToken },
     });
+    if (editingBotId === userId) setEditingBotId(null);
     void fetchBots();
   };
+
+  const startEditBot = (bot: AiBotConfig) => {
+    setEditingBotId(bot.userId);
+    setEditProvider(bot.provider);
+    setEditBaseUrl(bot.baseUrl);
+    setEditModel(bot.model);
+    setEditColor(bot.color);
+    setEditApiKey('');
+    setClearApiKey(false);
+    setBotMsg(null);
+  };
+
+  const handleSaveBot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBotId) return;
+    setBotMsg(null);
+    const payload: Record<string, string> = {
+      provider: editProvider,
+      baseUrl: editBaseUrl.trim(),
+      model: editModel.trim(),
+      color: editColor,
+    };
+    if (clearApiKey) payload.apiKey = '';
+    else if (editApiKey.trim()) payload.apiKey = editApiKey.trim();
+    try {
+      const res = await fetch(`/api/admin/bots/${encodeURIComponent(editingBotId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-session-token': sessionToken },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setBotMsg(data.error || 'Could not update bot.');
+        return;
+      }
+      setBotMsg('AI member updated.');
+      setEditingBotId(null);
+      void fetchBots();
+    } catch {
+      setBotMsg('Failed to connect to server.');
+    }
+  };
+
+  const renderColorChoices = (value: string, onChange: (color: string) => void) => (
+    <div className="flex flex-wrap gap-1.5">
+      {AVATAR_COLORS.map((c) => (
+        <button
+          key={c}
+          type="button"
+          aria-label={`Select color ${c}`}
+          onClick={() => onChange(c)}
+          className={`h-6 w-6 rounded-full ring-2 ring-offset-2 ring-offset-[#111215] ${
+            value.toLowerCase() === c.toLowerCase() ? 'ring-zinc-100' : 'ring-transparent'
+          }`}
+          style={{ backgroundColor: c }}
+        />
+      ))}
+    </div>
+  );
 
   const handleSavePasscode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -402,15 +474,20 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                             <div className="flex items-center gap-1.5 truncate text-sm font-medium text-zinc-100">
                               <span className="truncate">{u.name}</span>
                               {u.isHost && <Crown className="h-3.5 w-3.5 text-amber-400" />}
+                              {u.isBot && (
+                                <span className="rounded bg-violet-500/20 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-300">
+                                  AI
+                                </span>
+                              )}
                               {isSelf && <span className="text-xs text-zinc-500">(you)</span>}
                             </div>
                             <div className="text-[11px] text-zinc-500">
-                              {u.online ? 'Online' : 'Offline'}
+                              {u.isBot ? 'AI member' : u.online ? 'Online' : 'Offline'}
                             </div>
                           </div>
                         </div>
 
-                        {!isSelf && (
+                        {!isSelf && !u.isBot && (
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
@@ -455,33 +532,124 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   Members appear in chat like people — ping them with <span className="text-zinc-300">@Name</span> in
                   any channel, or message them directly.
                 </p>
+                {botMsg && (
+                  <div className="mt-3 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-xs text-zinc-300">
+                    {botMsg}
+                  </div>
+                )}
                 {bots.length > 0 && (
                   <div className="mt-3 divide-y divide-zinc-800/80 rounded-xl border border-zinc-800">
                     {bots.map((bot) => (
-                      <div key={bot.userId} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <div
-                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-                              style={{ backgroundColor: bot.color }}
-                            >
-                              {bot.name.slice(0, 2).toUpperCase()}
+                      <div key={bot.userId} className="px-4 py-2.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <div
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+                                style={{ backgroundColor: bot.color }}
+                              >
+                                {bot.name.slice(0, 2).toUpperCase()}
+                              </div>
+                              <span className="text-sm font-medium text-zinc-100">{bot.name}</span>
+                              <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
+                                {bot.provider} · {bot.model}
+                              </span>
+                              {bot.hasApiKey && (
+                                <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
+                                  API key
+                                </span>
+                              )}
                             </div>
-                            <span className="text-sm font-medium text-zinc-100">{bot.name}</span>
-                            <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
-                              {bot.provider} · {bot.model}
-                            </span>
+                            <p className="mt-0.5 truncate pl-9 text-xs text-zinc-500">{bot.baseUrl}</p>
                           </div>
-                          <p className="mt-0.5 truncate pl-9 text-xs text-zinc-500">{bot.baseUrl}</p>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                editingBotId === bot.userId ? setEditingBotId(null) : startEditBot(bot)
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveBot(bot.userId, bot.name)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Remove
+                            </button>
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveBot(bot.userId, bot.name)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Remove
-                        </button>
+                        {editingBotId === bot.userId && (
+                          <form onSubmit={handleSaveBot} className="mt-3 space-y-3 border-t border-zinc-800 pt-3">
+                            <div className="grid grid-cols-2 gap-3">
+                              <label className="block">
+                                <span className="mb-1 block text-xs font-medium text-zinc-400">Provider</span>
+                                <select
+                                  value={editProvider}
+                                  onChange={(e) => setEditProvider(e.target.value as 'ollama' | 'openai')}
+                                  className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                                >
+                                  <option value="ollama">Ollama (/api/chat)</option>
+                                  <option value="openai">OpenAI-compatible (/v1/chat/completions)</option>
+                                </select>
+                              </label>
+                              <label className="block">
+                                <span className="mb-1 block text-xs font-medium text-zinc-400">Model</span>
+                                <input
+                                  value={editModel}
+                                  onChange={(e) => setEditModel(e.target.value)}
+                                  className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                                />
+                              </label>
+                              <label className="col-span-2 block">
+                                <span className="mb-1 block text-xs font-medium text-zinc-400">Base URL</span>
+                                <input
+                                  value={editBaseUrl}
+                                  onChange={(e) => setEditBaseUrl(e.target.value)}
+                                  className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                                />
+                              </label>
+                              <label className="col-span-2 block">
+                                <span className="mb-1 block text-xs font-medium text-zinc-400">
+                                  API key {bot.hasApiKey ? '(saved)' : '(optional)'}
+                                </span>
+                                <input
+                                  type="password"
+                                  value={editApiKey}
+                                  onChange={(e) => setEditApiKey(e.target.value)}
+                                  placeholder={bot.hasApiKey ? 'Leave blank to keep the current key' : 'Bearer token, if the server requires one'}
+                                  autoComplete="off"
+                                  className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                                />
+                              </label>
+                            </div>
+                            {bot.hasApiKey && (
+                              <label className="flex items-center gap-2 text-xs text-zinc-400">
+                                <input
+                                  type="checkbox"
+                                  checked={clearApiKey}
+                                  onChange={(e) => setClearApiKey(e.target.checked)}
+                                />
+                                Remove saved API key
+                              </label>
+                            )}
+                            <div>
+                              <span className="mb-1.5 block text-xs font-medium text-zinc-400">Color</span>
+                              {renderColorChoices(editColor, setEditColor)}
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={!editBaseUrl.trim() || !editModel.trim()}
+                              className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-900 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              Save changes
+                            </button>
+                          </form>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -490,11 +658,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
               <form onSubmit={handleAddBot} className="rounded-xl border border-zinc-800 bg-[#111215] p-4">
                 <div className="mb-3 text-sm font-medium text-zinc-100">Add AI member</div>
-                {botMsg && (
-                  <div className="mb-3 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-xs text-zinc-300">
-                    {botMsg}
-                  </div>
-                )}
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block">
                     <span className="mb-1 block text-xs font-medium text-zinc-400">Name</span>
@@ -535,6 +698,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
                     />
                   </label>
+                  <label className="col-span-2 block">
+                    <span className="mb-1 block text-xs font-medium text-zinc-400">API key (optional)</span>
+                    <input
+                      type="password"
+                      value={botApiKey}
+                      onChange={(e) => setBotApiKey(e.target.value)}
+                      placeholder="Only if the server requires a bearer token"
+                      autoComplete="off"
+                      className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-400/60"
+                    />
+                  </label>
+                </div>
+                <div className="mt-3">
+                  <span className="mb-1.5 block text-xs font-medium text-zinc-400">Color</span>
+                  {renderColorChoices(botColor, setBotColor)}
                 </div>
                 <button
                   type="submit"

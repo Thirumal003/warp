@@ -35,10 +35,13 @@ import {
   toggleReaction,
   touchUser,
   transferHost,
+  updateBot,
 } from './db.ts';
+import { selectBotForReply } from './mentions.ts';
 import type { AdminOverview, Attachment, CodeSnippet, Room, ServerInfo, UploadedFileInfo } from './types.ts';
+import type { AiBot } from './db.ts';
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 4500;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const uploadsDir = path.resolve(process.cwd(), 'data', 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
@@ -283,29 +286,73 @@ function requireHost(req: express.Request, res: express.Response): req is expres
   return true;
 }
 
+function toPublicBot(bot: AiBot) {
+  return {
+    userId: bot.userId,
+    name: bot.name,
+    color: bot.color,
+    provider: bot.provider,
+    baseUrl: bot.baseUrl,
+    model: bot.model,
+    hasApiKey: Boolean(bot.apiKey),
+  };
+}
+
+function readBotProvider(value: unknown): 'ollama' | 'openai' | null {
+  return value === 'ollama' || value === 'openai' ? value : null;
+}
+
 app.get('/api/admin/bots', (req, res) => {
   if (!requireHost(req, res)) return;
-  res.json({ ok: true, bots: listBots() });
+  res.json({ ok: true, bots: listBots().map(toPublicBot) });
 });
 
 app.post('/api/admin/bots', (req, res) => {
   if (!requireHost(req, res)) return;
   try {
-    const { name, color, provider, baseUrl, model } = req.body ?? {};
-    if (provider !== 'ollama' && provider !== 'openai') {
+    const { name, color, provider, baseUrl, model, apiKey } = req.body ?? {};
+    const parsedProvider = readBotProvider(provider);
+    if (!parsedProvider) {
       res.status(400).json({ ok: false, error: 'Provider must be "ollama" or "openai".' });
       return;
     }
     const bot = createBot({
       name: String(name || ''),
       color: /^#[0-9a-f]{6}$/i.test(String(color)) ? String(color) : '#8b5cf6',
-      provider,
+      provider: parsedProvider,
       baseUrl: String(baseUrl || ''),
       model: String(model || ''),
+      apiKey: typeof apiKey === 'string' ? apiKey : null,
     });
-    res.json({ ok: true, bot });
+    broadcastUsers();
+    res.json({ ok: true, bot: toPublicBot(bot) });
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Invalid bot config.' });
+  }
+});
+
+app.patch('/api/admin/bots/:userId', (req, res) => {
+  if (!requireHost(req, res)) return;
+  try {
+    const { color, provider, baseUrl, model, apiKey } = req.body ?? {};
+    const parsedProvider = readBotProvider(provider);
+    if (!parsedProvider) {
+      res.status(400).json({ ok: false, error: 'Provider must be "ollama" or "openai".' });
+      return;
+    }
+    const bot = updateBot({
+      userId: String(req.params.userId || ''),
+      color: String(color || ''),
+      provider: parsedProvider,
+      baseUrl: String(baseUrl || ''),
+      model: String(model || ''),
+      apiKey: typeof apiKey === 'string' ? apiKey : undefined,
+    });
+    broadcastUsers();
+    res.json({ ok: true, bot: toPublicBot(bot) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Invalid bot config.';
+    res.status(message === 'Bot not found.' ? 404 : 400).json({ ok: false, error: message });
   }
 });
 
@@ -316,13 +363,22 @@ app.delete('/api/admin/bots/:userId', (req, res) => {
     res.status(404).json({ ok: false, error: 'Bot not found.' });
     return;
   }
+  broadcastUsers();
   res.json({ ok: true });
 });
+
+function aiFailureText(err: unknown, status?: number): string {
+  if (status) return `I couldn't reach the model (HTTP ${status}).`;
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    return 'The model took too long to respond.';
+  }
+  return "I couldn't reach the model. Check that the server is running.";
+}
 
 async function generateAiReply(
   io: Server,
   room: Room,
-  bot: import('./db.ts').AiBot,
+  bot: AiBot,
   history: ReturnType<typeof getMessages>
 ): Promise<void> {
   const botIds = new Set(listBots().map((b) => b.userId));
@@ -351,31 +407,34 @@ async function generateAiReply(
       ? { model: bot.model, messages, stream: false }
       : { model: bot.model, messages, stream: false };
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bot.apiKey) headers.Authorization = `Bearer ${bot.apiKey}`;
+
   let replyText: string | null = null;
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120_000),
     });
     if (!response.ok) {
       console.error(`AI request to ${url} failed: HTTP ${response.status}`);
-      return;
+      replyText = aiFailureText(null, response.status);
+    } else {
+      const data = (await response.json()) as {
+        message?: { content?: string };
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      replyText =
+        (bot.provider === 'ollama' ? data.message?.content : data.choices?.[0]?.message?.content) ??
+        null;
+      if (!replyText?.trim()) replyText = 'The model returned an empty reply.';
     }
-    const data = (await response.json()) as {
-      message?: { content?: string };
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    replyText =
-      (bot.provider === 'ollama' ? data.message?.content : data.choices?.[0]?.message?.content) ??
-      null;
   } catch (err) {
     console.error(`AI request to ${url} failed:`, err instanceof Error ? err.message : err);
-    return;
+    replyText = aiFailureText(err);
   }
-
-  if (!replyText || !replyText.trim()) return;
 
   const reply = insertMessage({
     roomId: room.id,
@@ -385,20 +444,6 @@ async function generateAiReply(
     content: replyText,
   });
   io.to(`room:${room.id}`).emit('message:new', reply);
-}
-
-function pickBotForReply(room: Room, content: string): import('./db.ts').AiBot | null {
-  const bots = listBots();
-
-  if (room.type === 'dm' && room.dmKey) {
-    const dmUserIds = room.dmKey.split('::');
-    const dmBot = bots.find((b) => dmUserIds.includes(b.userId));
-    if (dmBot) return dmBot;
-  }
-
-  const lower = content.toLowerCase();
-  const mentioned = bots.find((b) => lower.includes(`@${b.name.toLowerCase()}`));
-  return mentioned ?? null;
 }
 
 app.use(
@@ -869,7 +914,10 @@ io.on('connection', (socket) => {
         });
         ack?.({ ok: true });
 
-        const bot = pickBotForReply(room, message.content);
+        const bots = listBots();
+        const repliedTo = message.replyTo ? getMessageById(message.replyTo.id) : null;
+        const replyBot = repliedTo ? bots.find((b) => b.userId === repliedTo.authorId) : undefined;
+        const bot = replyBot ?? selectBotForReply(room, message.content, bots);
         if (bot && bot.userId !== userId) {
           io.to(`room:${room.id}`).emit('typing:update', {
             roomId: room.id,

@@ -3,6 +3,7 @@ export interface UserProfile {
   name: string;
   color: string;
   isHost: boolean;
+  isBot: boolean;
   online: boolean;
   lastSeen: number;
 }
