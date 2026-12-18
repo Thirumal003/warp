@@ -39,6 +39,7 @@ interface ChatAreaProps {
   room: Room | null;
   dmPeer?: UserProfile;
   messages: ChatMessage[];
+  users: UserProfile[];
   loadingHistory: boolean;
   currentUser: LocalIdentity;
   typingUsers: string[];
@@ -61,6 +62,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   room,
   dmPeer,
   messages,
+  users,
   loadingHistory,
   currentUser,
   typingUsers,
@@ -85,6 +87,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [snippetModalOpen, setSnippetModalOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; title?: string } | null>(null);
+  const [mention, setMention] = useState<{ start: number; query: string; index: number } | null>(
+    null
+  );
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -102,6 +107,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setSearchOpen(false);
     setPickerOpen(false);
     setUploadError(null);
+    setMention(null);
     inputRef.current?.focus();
   }, [room?.id]);
 
@@ -180,6 +186,143 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     }, 2200);
   };
 
+  const mentionableUsers = useMemo(
+    () => users.filter((u) => u.id !== 'system' && u.id !== currentUser.id),
+    [users, currentUser.id]
+  );
+
+  const mentionMatches = useMemo(() => {
+    if (!mention) return [];
+    const q = mention.query.trim().toLowerCase();
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const scoreOf = (name: string) => {
+      const n = name.toLowerCase();
+      if (tokens.every((t) => n.includes(t))) {
+        if (n.startsWith(q)) return 0;
+        if (new RegExp(`(^|\\s)${tokens[0]}`).test(n)) return 1;
+        return 2;
+      }
+      // Fuzzy fallback: the query's letters appear in order anywhere in the name
+      let at = 0;
+      for (const ch of q.replace(/\s+/g, '')) {
+        at = n.indexOf(ch, at);
+        if (at === -1) return -1;
+        at += 1;
+      }
+      return 3;
+    };
+    return mentionableUsers
+      .map((u) => ({ u, score: scoreOf(u.name) }))
+      .filter((m) => m.score >= 0)
+      .sort((a, b) => a.score - b.score || a.u.name.localeCompare(b.u.name))
+      .slice(0, 6)
+      .map((m) => m.u);
+  }, [mention, mentionableUsers]);
+
+  // Close the mention popup when its matches vanish (e.g. the room's members changed)
+  useEffect(() => {
+    if (mention && mentionMatches.length === 0) setMention(null);
+  }, [mention, mentionMatches]);
+
+  const detectMention = (value: string, caret: number) => {
+    const before = value.slice(0, caret);
+    const match = /(^|\s)@([\p{L}\p{N}_ ][\p{L}\p{N}_ ]*)?$/iu.exec(before);
+    if (!match) {
+      setMention(null);
+      return;
+    }
+    const query = match[2];
+    // Typing the full name (spaces included) completes the mention and closes the popup
+    const exact = mentionableUsers.some(
+      (u) => u.name.toLowerCase() === query.trim().toLowerCase()
+    );
+    if (exact) {
+      setMention(null);
+      return;
+    }
+    const start = caret - query.length - 1;
+    setMention((prev) =>
+      prev && prev.start === start
+        ? { ...prev, query, index: 0 }
+        : { start, query, index: 0 }
+    );
+  };
+
+  const renderMentionName = (name: string) => {
+    if (!mention) return name;
+    const tokens = mention.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return name;
+    const lower = name.toLowerCase();
+    const marks = new Array<boolean>(name.length).fill(false);
+    let from = 0;
+    for (const t of tokens) {
+      const idx = lower.indexOf(t, from);
+      if (idx >= 0) {
+        for (let i = idx; i < idx + t.length; i++) marks[i] = true;
+        from = idx + t.length;
+      }
+    }
+    if (!marks.some(Boolean)) {
+      // Fuzzy match: mark the query's letters in order through the name
+      let at = 0;
+      for (const ch of mention.query.trim().toLowerCase().replace(/\s+/g, '')) {
+        at = lower.indexOf(ch, at);
+        if (at === -1) break;
+        marks[at] = true;
+        at += 1;
+      }
+    }
+    const parts: React.ReactNode[] = [];
+    let chunk = '';
+    for (let i = 0; i < name.length; i++) {
+      if (marks[i] === marks[i - 1] && i > 0) {
+        chunk += name[i];
+      } else {
+        if (chunk) {
+          parts.push(
+            marks[i - 1] ? (
+              <span key={parts.length} className="font-semibold text-indigo-300">
+                {chunk}
+              </span>
+            ) : (
+              <span key={parts.length}>{chunk}</span>
+            )
+          );
+        }
+        chunk = name[i];
+      }
+    }
+    if (chunk) {
+      parts.push(
+        marks[name.length - 1] ? (
+          <span key={parts.length} className="font-semibold text-indigo-300">
+            {chunk}
+          </span>
+        ) : (
+          <span key={parts.length}>{chunk}</span>
+        )
+      );
+    }
+    return parts;
+  };
+
+  const applyMention = (name: string) => {
+    if (!mention) return;
+    const el = inputRef.current;
+    const caret = el ? el.selectionStart ?? text.length : text.length;
+    const inserted = `@${name} `;
+    const next = text.slice(0, mention.start) + inserted + text.slice(caret);
+    const nextCaret = mention.start + inserted.length;
+    handleTextChange(next);
+    setMention(null);
+    requestAnimationFrame(() => {
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  };
+
   const uploadFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList).slice(0, 8);
     if (files.length === 0) return;
@@ -254,6 +397,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setReplyTo(null);
     setPickerOpen(false);
     setUploadError(null);
+    setMention(null);
     stopTypingNow();
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
@@ -581,6 +725,37 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           )}
 
           <div className="relative flex items-end gap-1.5 p-2.5">
+            {mention && mentionMatches.length > 0 && (
+              <div className="absolute bottom-full left-2.5 z-30 mb-2 w-64 overflow-hidden rounded-xl border border-zinc-700/80 bg-[#1b1c22] shadow-xl">
+                {mentionMatches.map((u, i) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyMention(u.name);
+                    }}
+                    onMouseEnter={() => setMention((prev) => (prev ? { ...prev, index: i } : prev))}
+                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm ${
+                      i === mention.index ? 'bg-indigo-600/25 text-zinc-100' : 'text-zinc-300'
+                    }`}
+                  >
+                    <span
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                      style={{ backgroundColor: u.color }}
+                    >
+                      {getInitials(u.name)}
+                    </span>
+                    <span className="truncate">{renderMentionName(u.name)}</span>
+                    {u.isBot && (
+                      <span className="ml-auto shrink-0 rounded-md bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-medium text-violet-300">
+                        AI
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -643,10 +818,40 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onPaste={handlePaste}
               onChange={(e) => {
                 handleTextChange(e.target.value);
+                detectMention(e.target.value, e.target.selectionStart ?? e.target.value.length);
                 e.target.style.height = 'auto';
                 e.target.style.height = `${Math.min(e.target.scrollHeight, 150)}px`;
               }}
               onKeyDown={(e) => {
+                if (mention && mentionMatches.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setMention({
+                      ...mention,
+                      index: (mention.index + 1) % mentionMatches.length,
+                    });
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setMention({
+                      ...mention,
+                      index:
+                        (mention.index - 1 + mentionMatches.length) % mentionMatches.length,
+                    });
+                    return;
+                  }
+                  if (e.key === 'Enter' || e.key === 'Tab') {
+                    e.preventDefault();
+                    applyMention(mentionMatches[mention.index].name);
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setMention(null);
+                    return;
+                  }
+                }
                 if (e.key === 'Enter' && !e.shiftKey && !isComposingRef.current) {
                   e.preventDefault();
                   void handleSend();

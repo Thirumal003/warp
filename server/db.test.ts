@@ -17,6 +17,9 @@ const {
   getUserByToken,
   kickUser,
   transferHost,
+  createBot,
+  deleteBot,
+  listBots,
   createChannel,
   insertMessage,
   getMessages,
@@ -129,6 +132,36 @@ test('channel creation, duplicate detection, and user room listing', () => {
 
   const rooms = getRoomsForUser(user.user.id);
   assert.ok(rooms.some((r) => r.id === 'test-room-1'));
+});
+
+test('AI bots: create, list, duplicate names, and removal', () => {
+  const bot = createBot({
+    name: 'TestBot',
+    color: '#8b5cf6',
+    provider: 'ollama',
+    baseUrl: 'http://localhost:11434/',
+    model: 'llama3.2',
+  });
+  assert.ok(listBots().some((b) => b.userId === bot.userId && b.baseUrl === 'http://localhost:11434'));
+
+  assert.throws(() =>
+    createBot({ name: 'testbot', color: '#000000', provider: 'ollama', baseUrl: 'http://x:1', model: 'm' })
+  );
+  assert.throws(() =>
+    createBot({ name: '', color: '#000000', provider: 'ollama', baseUrl: 'http://x:1', model: 'm' })
+  );
+  assert.throws(() =>
+    createBot({ name: 'Bad', color: '#000000', provider: 'ollama', baseUrl: 'ftp://x', model: 'm' })
+  );
+
+  const member = join('BotChecker');
+  assert.ok(member.ok);
+  // Bot user rows appear as regular users for presence/DMs.
+  assert.ok(getUserByToken(signSessionToken(bot.userId)));
+
+  assert.equal(deleteBot(bot.userId), true);
+  assert.ok(!listBots().some((b) => b.userId === bot.userId));
+  assert.equal(getUserByToken(signSessionToken(bot.userId)), null);
 });
 
 test('message insert, edit, delete with host override', () => {

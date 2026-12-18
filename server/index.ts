@@ -8,7 +8,9 @@ import { Server } from 'socket.io';
 import {
   authenticateOrCreateUser,
   claimHostWithKey,
+  createBot,
   createChannel,
+  deleteBot,
   deleteChannel,
   deleteMessage,
   editMessage,
@@ -25,6 +27,7 @@ import {
   getUserByToken,
   insertMessage,
   kickUser,
+  listBots,
   purgeChannelMessages,
   renameChannel,
   setHostRecoveryKey,
@@ -32,10 +35,13 @@ import {
   toggleReaction,
   touchUser,
   transferHost,
+  updateBot,
 } from './db.ts';
+import { selectBotForReply } from './mentions.ts';
 import type { AdminOverview, Attachment, CodeSnippet, Room, ServerInfo, UploadedFileInfo } from './types.ts';
+import type { AiBot } from './db.ts';
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 4500;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const uploadsDir = path.resolve(process.cwd(), 'data', 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
@@ -269,6 +275,176 @@ app.delete('/api/admin/uploads/:filename', (req, res) => {
   fs.unlinkSync(targetPath);
   res.json({ ok: true });
 });
+
+function requireHost(req: express.Request, res: express.Response): req is express.Request & { headers: { 'x-session-token': string } } {
+  const token = String(req.headers['x-session-token'] || '');
+  const user = getUserByToken(token);
+  if (!user || user.kicked || !user.isHost) {
+    res.status(403).json({ ok: false, error: 'Host privileges required.' });
+    return false;
+  }
+  return true;
+}
+
+function toPublicBot(bot: AiBot) {
+  return {
+    userId: bot.userId,
+    name: bot.name,
+    color: bot.color,
+    provider: bot.provider,
+    baseUrl: bot.baseUrl,
+    model: bot.model,
+    hasApiKey: Boolean(bot.apiKey),
+  };
+}
+
+function readBotProvider(value: unknown): 'ollama' | 'openai' | null {
+  return value === 'ollama' || value === 'openai' ? value : null;
+}
+
+app.get('/api/admin/bots', (req, res) => {
+  if (!requireHost(req, res)) return;
+  res.json({ ok: true, bots: listBots().map(toPublicBot) });
+});
+
+app.post('/api/admin/bots', (req, res) => {
+  if (!requireHost(req, res)) return;
+  try {
+    const { name, color, provider, baseUrl, model, apiKey } = req.body ?? {};
+    const parsedProvider = readBotProvider(provider);
+    if (!parsedProvider) {
+      res.status(400).json({ ok: false, error: 'Provider must be "ollama" or "openai".' });
+      return;
+    }
+    const bot = createBot({
+      name: String(name || ''),
+      color: /^#[0-9a-f]{6}$/i.test(String(color)) ? String(color) : '#8b5cf6',
+      provider: parsedProvider,
+      baseUrl: String(baseUrl || ''),
+      model: String(model || ''),
+      apiKey: typeof apiKey === 'string' ? apiKey : null,
+    });
+    broadcastUsers();
+    res.json({ ok: true, bot: toPublicBot(bot) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Invalid bot config.' });
+  }
+});
+
+app.patch('/api/admin/bots/:userId', (req, res) => {
+  if (!requireHost(req, res)) return;
+  try {
+    const { color, provider, baseUrl, model, apiKey } = req.body ?? {};
+    const parsedProvider = readBotProvider(provider);
+    if (!parsedProvider) {
+      res.status(400).json({ ok: false, error: 'Provider must be "ollama" or "openai".' });
+      return;
+    }
+    const bot = updateBot({
+      userId: String(req.params.userId || ''),
+      color: String(color || ''),
+      provider: parsedProvider,
+      baseUrl: String(baseUrl || ''),
+      model: String(model || ''),
+      apiKey: typeof apiKey === 'string' ? apiKey : undefined,
+    });
+    broadcastUsers();
+    res.json({ ok: true, bot: toPublicBot(bot) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Invalid bot config.';
+    res.status(message === 'Bot not found.' ? 404 : 400).json({ ok: false, error: message });
+  }
+});
+
+app.delete('/api/admin/bots/:userId', (req, res) => {
+  if (!requireHost(req, res)) return;
+  const ok = deleteBot(String(req.params.userId || ''));
+  if (!ok) {
+    res.status(404).json({ ok: false, error: 'Bot not found.' });
+    return;
+  }
+  broadcastUsers();
+  res.json({ ok: true });
+});
+
+function aiFailureText(err: unknown, status?: number): string {
+  if (status) return `I couldn't reach the model (HTTP ${status}).`;
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    return 'The model took too long to respond.';
+  }
+  return "I couldn't reach the model. Check that the server is running.";
+}
+
+async function generateAiReply(
+  io: Server,
+  room: Room,
+  bot: AiBot,
+  history: ReturnType<typeof getMessages>
+): Promise<void> {
+  const botIds = new Set(listBots().map((b) => b.userId));
+  const context = history
+    .filter((m) => !m.deleted && m.content.trim())
+    .slice(-20)
+    .map((m) => ({
+      role: botIds.has(m.authorId) ? ('assistant' as const) : ('user' as const),
+      content: `${m.authorName}: ${m.content}`,
+    }));
+
+  const messages = [
+    {
+      role: 'system' as const,
+      content: `You are ${bot.name}, a helpful member of a small group chat called Warp. Keep replies concise and conversational. The "Name:" prefixes identify different people in the chat.`,
+    },
+    ...context.map((m) => ({ role: m.role, content: m.content })),
+  ];
+
+  const url =
+    bot.provider === 'ollama'
+      ? `${bot.baseUrl}/api/chat`
+      : `${bot.baseUrl}/v1/chat/completions`;
+  const body =
+    bot.provider === 'ollama'
+      ? { model: bot.model, messages, stream: false }
+      : { model: bot.model, messages, stream: false };
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bot.apiKey) headers.Authorization = `Bearer ${bot.apiKey}`;
+
+  let replyText: string | null = null;
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!response.ok) {
+      console.error(`AI request to ${url} failed: HTTP ${response.status}`);
+      replyText = aiFailureText(null, response.status);
+    } else {
+      const data = (await response.json()) as {
+        message?: { content?: string };
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      replyText =
+        (bot.provider === 'ollama' ? data.message?.content : data.choices?.[0]?.message?.content) ??
+        null;
+      if (!replyText?.trim()) replyText = 'The model returned an empty reply.';
+    }
+  } catch (err) {
+    console.error(`AI request to ${url} failed:`, err instanceof Error ? err.message : err);
+    replyText = aiFailureText(err);
+  }
+
+  const reply = insertMessage({
+    roomId: room.id,
+    authorId: bot.userId,
+    authorName: bot.name,
+    authorColor: bot.color,
+    content: replyText,
+  });
+  io.to(`room:${room.id}`).emit('message:new', reply);
+}
 
 app.use(
   (
@@ -737,6 +913,30 @@ io.on('connection', (socket) => {
           isTyping: false,
         });
         ack?.({ ok: true });
+
+        const bots = listBots();
+        const repliedTo = message.replyTo ? getMessageById(message.replyTo.id) : null;
+        const replyBot = repliedTo ? bots.find((b) => b.userId === repliedTo.authorId) : undefined;
+        const bot = replyBot ?? selectBotForReply(room, message.content, bots);
+        if (bot && bot.userId !== userId) {
+          io.to(`room:${room.id}`).emit('typing:update', {
+            roomId: room.id,
+            userId: bot.userId,
+            userName: bot.name,
+            isTyping: true,
+          });
+          const history = getMessages(room.id, 40);
+          generateAiReply(io, room, bot, history)
+            .catch((err) => console.error('AI reply failed:', err))
+            .finally(() => {
+              io.to(`room:${room.id}`).emit('typing:update', {
+                roomId: room.id,
+                userId: bot.userId,
+                userName: bot.name,
+                isTyping: false,
+              });
+            });
+        }
       } catch (err) {
         ack?.({ ok: false, error: err instanceof Error ? err.message : 'Failed to send.' });
       }

@@ -65,6 +65,16 @@ db.exec(`
     PRIMARY KEY (message_id, user_id, emoji),
     FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS ai_bots (
+    user_id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL CHECK(provider IN ('ollama', 'openai')),
+    base_url TEXT NOT NULL,
+    model TEXT NOT NULL,
+    api_key TEXT,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
 `);
 
 const messageColumns = db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>;
@@ -81,6 +91,11 @@ if (!userColumns.some((c) => c.name === 'is_host')) {
 }
 if (!userColumns.some((c) => c.name === 'kicked')) {
   db.exec('ALTER TABLE users ADD COLUMN kicked INTEGER NOT NULL DEFAULT 0');
+}
+
+const botColumns = db.prepare('PRAGMA table_info(ai_bots)').all() as Array<{ name: string }>;
+if (!botColumns.some((c) => c.name === 'api_key')) {
+  db.exec('ALTER TABLE ai_bots ADD COLUMN api_key TEXT');
 }
 
 function getOrCreateAuthSecret(): string {
@@ -329,6 +344,8 @@ export function kickUser(targetUserId: string): { ok: boolean; deletedDmRoomIds:
   if (!targetUserId || targetUserId === 'system') {
     return { ok: false, deletedDmRoomIds: [] };
   }
+  const bot = db.prepare('SELECT user_id FROM ai_bots WHERE user_id = ?').get(targetUserId);
+  if (bot) return { ok: false, deletedDmRoomIds: [] };
 
   const dmRows = db
     .prepare("SELECT id FROM rooms WHERE type = 'dm' AND (dm_key LIKE ? OR dm_key LIKE ?)")
@@ -347,6 +364,8 @@ export function kickUser(targetUserId: string): { ok: boolean; deletedDmRoomIds:
 
 export function transferHost(fromUserId: string, toUserId: string): boolean {
   if (!toUserId || toUserId === 'system' || fromUserId === toUserId) return false;
+  const bot = db.prepare('SELECT user_id FROM ai_bots WHERE user_id = ?').get(toUserId);
+  if (bot) return false;
   const target = db
     .prepare('SELECT id, kicked FROM users WHERE id = ?')
     .get(toUserId) as { id: string; kicked: number } | undefined;
@@ -357,8 +376,153 @@ export function transferHost(fromUserId: string, toUserId: string): boolean {
   return true;
 }
 
-export function purgeChannelMessages(roomId: string): boolean {
-  const room = getRoomById(roomId);
+export interface AiBot {
+  userId: string;
+  name: string;
+  color: string;
+  provider: 'ollama' | 'openai';
+  baseUrl: string;
+  model: string;
+  apiKey: string | null;
+}
+
+function normalizeApiKey(apiKey: string | null | undefined): string | null {
+  const trimmed = apiKey?.trim() ?? '';
+  if (!trimmed) return null;
+  if (trimmed.length > 512) throw new Error('API key is too long.');
+  return trimmed;
+}
+
+function normalizeBotConnection(params: {
+  provider: 'ollama' | 'openai';
+  baseUrl: string;
+  model: string;
+}): { provider: 'ollama' | 'openai'; baseUrl: string; model: string } {
+  let baseUrl = params.baseUrl.trim();
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
+  // Validate with the URL parser instead of a regex (CodeQL js/polynomial-redos)
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(baseUrl);
+  } catch {
+    throw new Error('Base URL must be an http(s) URL.');
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new Error('Base URL must be an http(s) URL.');
+  }
+  const model = params.model.trim();
+  if (!model) throw new Error('Model name is required.');
+  return { provider: params.provider, baseUrl, model };
+}
+
+export function listBots(): AiBot[] {
+  const rows = db
+    .prepare(
+      `SELECT b.user_id, u.name, u.color, b.provider, b.base_url, b.model, b.api_key
+       FROM ai_bots b JOIN users u ON u.id = b.user_id
+       WHERE u.kicked = 0
+       ORDER BY b.created_at ASC`
+    )
+    .all() as Array<{
+    user_id: string;
+    name: string;
+    color: string;
+    provider: 'ollama' | 'openai';
+    base_url: string;
+    model: string;
+    api_key: string | null;
+  }>;
+
+  return rows.map((r) => ({
+    userId: r.user_id,
+    name: r.name,
+    color: r.color,
+    provider: r.provider,
+    baseUrl: r.base_url,
+    model: r.model,
+    apiKey: r.api_key,
+  }));
+}
+
+export function getBotByUserId(userId: string): AiBot | null {
+  return listBots().find((b) => b.userId === userId) ?? null;
+}
+
+export function createBot(params: {
+  name: string;
+  color: string;
+  provider: 'ollama' | 'openai';
+  baseUrl: string;
+  model: string;
+  apiKey?: string | null;
+}): AiBot {
+  const name = params.name.trim();
+  if (!name) throw new Error('Bot name is required.');
+  if (name.length > 32) throw new Error('Bot name is too long (max 32 characters).');
+
+  const nameTaken = db
+    .prepare('SELECT id FROM users WHERE LOWER(name) = LOWER(?)')
+    .get(name);
+  if (nameTaken) throw new Error(`The name "${name}" is already in use.`);
+
+  const connection = normalizeBotConnection(params);
+  const apiKey = normalizeApiKey(params.apiKey);
+
+  const userId = crypto.randomUUID();
+  db.prepare(
+    'INSERT INTO users (id, name, color, is_host, kicked, last_seen) VALUES (?, ?, ?, 0, 0, ?)'
+  ).run(userId, name, params.color, Date.now());
+  db.prepare(
+    'INSERT INTO ai_bots (user_id, provider, base_url, model, api_key, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(userId, connection.provider, connection.baseUrl, connection.model, apiKey, Date.now());
+
+  return {
+    userId,
+    name,
+    color: params.color,
+    provider: connection.provider,
+    baseUrl: connection.baseUrl,
+    model: connection.model,
+    apiKey,
+  };
+}
+
+export function updateBot(params: {
+  userId: string;
+  color: string;
+  provider: 'ollama' | 'openai';
+  baseUrl: string;
+  model: string;
+  apiKey?: string | null;
+}): AiBot {
+  const existing = getBotByUserId(params.userId);
+  if (!existing) throw new Error('Bot not found.');
+
+  const connection = normalizeBotConnection(params);
+  const apiKey = params.apiKey === undefined ? existing.apiKey : normalizeApiKey(params.apiKey);
+  const color = /^#[0-9a-f]{6}$/i.test(params.color) ? params.color : existing.color;
+
+  db.prepare('UPDATE users SET color = ? WHERE id = ?').run(color, params.userId);
+  db.prepare(
+    'UPDATE ai_bots SET provider = ?, base_url = ?, model = ?, api_key = ? WHERE user_id = ?'
+  ).run(connection.provider, connection.baseUrl, connection.model, apiKey, params.userId);
+
+  return {
+    ...existing,
+    color,
+    provider: connection.provider,
+    baseUrl: connection.baseUrl,
+    model: connection.model,
+    apiKey,
+  };
+}
+
+export function deleteBot(userId: string): boolean {
+  const info = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  return info.changes > 0;
+}
+
+export function purgeChannelMessages(roomId: string): boolean {  const room = getRoomById(roomId);
   if (!room || room.type !== 'channel') return false;
   db.prepare('DELETE FROM messages WHERE room_id = ?').run(roomId);
   return true;
@@ -421,18 +585,34 @@ export function touchUser(id: string): void {
 export function getAllUsers(onlineIds: Set<string>): UserProfile[] {
   const rows = db
     .prepare(
-      'SELECT id, name, color, is_host, last_seen FROM users WHERE kicked = 0 ORDER BY is_host DESC, name COLLATE NOCASE ASC'
+      `SELECT u.id, u.name, u.color, u.is_host, u.last_seen,
+              CASE WHEN b.user_id IS NOT NULL THEN 1 ELSE 0 END AS is_bot
+       FROM users u
+       LEFT JOIN ai_bots b ON b.user_id = u.id
+       WHERE u.kicked = 0
+       ORDER BY u.is_host DESC, u.name COLLATE NOCASE ASC`
     )
-    .all() as Array<{ id: string; name: string; color: string; is_host: number; last_seen: number }>;
+    .all() as Array<{
+    id: string;
+    name: string;
+    color: string;
+    is_host: number;
+    last_seen: number;
+    is_bot: number;
+  }>;
 
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    color: r.color,
-    isHost: Boolean(r.is_host),
-    online: onlineIds.has(r.id),
-    lastSeen: r.last_seen,
-  }));
+  return rows.map((r) => {
+    const isBot = Boolean(r.is_bot);
+    return {
+      id: r.id,
+      name: r.name,
+      color: r.color,
+      isHost: Boolean(r.is_host),
+      isBot,
+      online: isBot || onlineIds.has(r.id),
+      lastSeen: r.last_seen,
+    };
+  });
 }
 
 export function getRoomsForUser(userId: string): Room[] {

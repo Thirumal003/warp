@@ -68,6 +68,11 @@ export const MemberList: React.FC<MemberListProps> = ({
                   <Crown className="h-3.5 w-3.5 text-amber-400" />
                 </span>
               )}
+              {user.isBot && (
+                <span className="rounded bg-violet-500/20 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-300">
+                  AI
+                </span>
+              )}
               {isSelf && <span className="text-[11px] font-normal text-zinc-500">(you)</span>}
             </div>
           </div>
@@ -86,7 +91,7 @@ export const MemberList: React.FC<MemberListProps> = ({
             >
               <MessageCircle className="h-3.5 w-3.5" />
             </button>
-            {currentUserIsHost && (
+            {currentUserIsHost && !user.isBot && (
               <button
                 type="button"
                 onClick={() => onKickUser(user.id, user.name)}

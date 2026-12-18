@@ -11,6 +11,7 @@ Built with React 19, TypeScript, Tailwind CSS, Express, Socket.IO and Node's bui
 - **Rich messages** — Markdown, code blocks with syntax highlighting (highlight.js), code snippet cards, emoji and GIF picker
 - **File sharing** — drag-and-drop attachments up to 25 MB
 - **Access control** — optional server passcode, host recovery key, admin panel (users, rooms, message purge), kick/unkick, host transfer
+- **AI members** — connect local Ollama or OpenAI-compatible servers (llama.cpp, LM Studio, vLLM) as chat members; ping them with `@Name` in any channel or message them directly (host configures in the admin panel)
 - **Zero-config storage** — everything in a single `data/chat.sqlite` file plus `data/uploads/`
 
 ## Requirements
@@ -56,6 +57,10 @@ npm start -- --passcode=letmein --host-secret=supersecret
 ## Testing
 
 Tests live next to the code they cover (`server/db.test.ts`, `src/utils/format.test.ts`) and use Node's built-in test runner. Database tests automatically run against a throwaway SQLite file in the OS temp directory — the server reads its data directory from the `DATA_DIR` environment variable (defaulting to `./data`), so tests never touch your real chat history or uploads.
+
+## AI members
+
+The host can attach local LLM servers as chat members: Admin panel → **AI Members** → add a bot with a name, provider (Ollama's `/api/chat` or any OpenAI-compatible `/v1/chat/completions` endpoint), base URL, and model. Bots appear in the member list and respond when pinged with `@Name` in a channel — or to every message in a direct message. Requests are proxied through the Warp server, so no CORS setup is needed and the model never needs to be exposed to browsers.
 
 ## Running with Docker
 

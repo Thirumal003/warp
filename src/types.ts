@@ -3,6 +3,7 @@ export interface UserProfile {
   name: string;
   color: string;
   isHost: boolean;
+  isBot: boolean;
   online: boolean;
   lastSeen: number;
 }
@@ -72,6 +73,16 @@ export interface UploadedFileInfo {
   url: string;
   size: number;
   createdAt: number;
+}
+
+export interface AiBotConfig {
+  userId: string;
+  name: string;
+  color: string;
+  provider: 'ollama' | 'openai';
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
 }
 
 export interface AdminChannelInfo extends Room {
