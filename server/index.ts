@@ -25,6 +25,7 @@ import {
   getRoomById,
   getRoomsForUser,
   getUserByToken,
+  getUserByDeviceId,
   insertMessage,
   kickUser,
   listBots,
@@ -36,6 +37,7 @@ import {
   touchUser,
   transferHost,
 } from './db.ts';
+import { getDeviceId } from './device.ts';
 import type { AdminOverview, Attachment, CodeSnippet, Room, ServerInfo, UploadedFileInfo } from './types.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -121,6 +123,17 @@ function getLanUrls(port: number): string[] {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
+});
+
+// Tells a fresh client whether this device already has a profile (MAC-bound), so it can skip the join screen
+app.get('/api/device-profile', (req, res) => {
+  const profile = getUserByDeviceId(getDeviceId(req.socket.remoteAddress));
+  res.json({
+    ok: true,
+    known: Boolean(profile),
+    name: profile?.name ?? null,
+    color: profile?.color ?? null,
+  });
 });
 
 app.get('/api/info', (req, res) => {
@@ -492,6 +505,7 @@ io.on('connection', (socket) => {
         name,
         color,
         passcodeAttempt: payload.passcode,
+        deviceId: getDeviceId(socket.handshake.address),
       });
 
       if (!auth.ok) {

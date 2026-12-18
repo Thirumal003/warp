@@ -91,6 +91,9 @@ if (!userColumns.some((c) => c.name === 'is_host')) {
 if (!userColumns.some((c) => c.name === 'kicked')) {
   db.exec('ALTER TABLE users ADD COLUMN kicked INTEGER NOT NULL DEFAULT 0');
 }
+if (!userColumns.some((c) => c.name === 'device_id')) {
+  db.exec('ALTER TABLE users ADD COLUMN device_id TEXT'); // resolved MAC on the LAN, may be null
+}
 
 function getOrCreateAuthSecret(): string {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'auth_secret'").get() as
@@ -254,6 +257,25 @@ export function getUserByToken(token: string | undefined | null): AuthenticatedU
   };
 }
 
+export function getUserByDeviceId(deviceId: string | null | undefined) {
+  if (!deviceId) return null;
+  const row = db
+    .prepare(
+      'SELECT id, name, color, is_host, kicked FROM users WHERE device_id = ? AND kicked = 0 ORDER BY last_seen DESC LIMIT 1'
+    )
+    .get(deviceId) as
+    | { id: string; name: string; color: string; is_host: number; kicked: number }
+    | undefined;
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    isHost: Boolean(row.is_host),
+    kicked: Boolean(row.kicked),
+  };
+}
+
 function hasActiveHost(): boolean {
   const row = db
     .prepare('SELECT COUNT(*) AS count FROM users WHERE is_host = 1 AND kicked = 0')
@@ -266,6 +288,7 @@ export function authenticateOrCreateUser(params: {
   name: string;
   color: string;
   passcodeAttempt?: string | null;
+  deviceId?: string | null;
 }):
   | { ok: true; user: AuthenticatedUser; sessionToken: string }
   | { ok: false; error: string; passcodeRequired?: boolean; kicked?: boolean } {
@@ -281,13 +304,19 @@ export function authenticateOrCreateUser(params: {
 
     const shouldBecomeHost = !existing.isHost && !hasActiveHost();
     const isHost = existing.isHost || shouldBecomeHost;
-    db.prepare('UPDATE users SET name = ?, color = ?, is_host = ?, last_seen = ? WHERE id = ?').run(
-      params.name,
-      params.color,
-      isHost ? 1 : 0,
-      Date.now(),
-      existing.id
-    );
+    if (params.deviceId) {
+      db.prepare(
+        'UPDATE users SET name = ?, color = ?, is_host = ?, last_seen = ?, device_id = COALESCE(device_id, ?) WHERE id = ?'
+      ).run(params.name, params.color, isHost ? 1 : 0, Date.now(), params.deviceId, existing.id);
+    } else {
+      db.prepare('UPDATE users SET name = ?, color = ?, is_host = ?, last_seen = ? WHERE id = ?').run(
+        params.name,
+        params.color,
+        isHost ? 1 : 0,
+        Date.now(),
+        existing.id
+      );
+    }
 
     return {
       ok: true,
@@ -302,7 +331,8 @@ export function authenticateOrCreateUser(params: {
     };
   }
 
-  // New user joining: enforce passcode gate if configured
+  // Passcode gate applies before any device-based resume, so setting a passcode
+  // actually locks out devices that joined before it was configured
   const requiredCode = getPasscode();
   if (requiredCode) {
     const attempt = (params.passcodeAttempt ?? '').trim();
@@ -315,11 +345,52 @@ export function authenticateOrCreateUser(params: {
     }
   }
 
+  // A kicked device must not slide back in under a fresh profile
+  if (params.deviceId) {
+    const kickedDevice = db
+      .prepare('SELECT id FROM users WHERE device_id = ? AND kicked = 1 LIMIT 1')
+      .get(params.deviceId);
+    if (kickedDevice) {
+      return {
+        ok: false,
+        error: 'You have been removed from this chat by the host.',
+        kicked: true,
+      };
+    }
+  }
+
+  // Known device rejoining without a valid session: resume its existing profile
+  const knownDevice = getUserByDeviceId(params.deviceId);
+  if (knownDevice) {
+    const shouldBecomeHost = !knownDevice.isHost && !hasActiveHost();
+    const isHost = knownDevice.isHost || shouldBecomeHost;
+    db.prepare('UPDATE users SET name = ?, color = ?, is_host = ?, last_seen = ? WHERE id = ?').run(
+      params.name,
+      params.color,
+      isHost ? 1 : 0,
+      Date.now(),
+      knownDevice.id
+    );
+
+    return {
+      ok: true,
+      user: {
+        id: knownDevice.id,
+        name: params.name,
+        color: params.color,
+        isHost,
+        kicked: false,
+      },
+      sessionToken: signSessionToken(knownDevice.id),
+    };
+  }
+
+  // Passcode was already checked above for both new users and device resumes
   const userId = crypto.randomUUID();
   const isHost = !hasActiveHost();
   db.prepare(
-    'INSERT INTO users (id, name, color, is_host, kicked, last_seen) VALUES (?, ?, ?, ?, 0, ?)'
-  ).run(userId, params.name, params.color, isHost ? 1 : 0, Date.now());
+    'INSERT INTO users (id, name, color, is_host, kicked, last_seen, device_id) VALUES (?, ?, ?, ?, 0, ?, ?)'
+  ).run(userId, params.name, params.color, isHost ? 1 : 0, Date.now(), params.deviceId ?? null);
 
   return {
     ok: true,
@@ -422,8 +493,18 @@ export function createBot(params: {
     .get(name);
   if (nameTaken) throw new Error(`The name "${name}" is already in use.`);
 
-  const baseUrl = params.baseUrl.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\/.+/.test(baseUrl)) throw new Error('Base URL must be an http(s) URL.');
+  let baseUrl = params.baseUrl.trim();
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
+  // Validate with the URL parser instead of a regex (CodeQL js/polynomial-redos)
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(baseUrl);
+  } catch {
+    throw new Error('Base URL must be an http(s) URL.');
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new Error('Base URL must be an http(s) URL.');
+  }
   const model = params.model.trim();
   if (!model) throw new Error('Model name is required.');
 

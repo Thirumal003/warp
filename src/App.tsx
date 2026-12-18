@@ -18,21 +18,8 @@ import {
 } from './utils/notifications.ts';
 import { playNotificationChime } from './utils/sound.ts';
 
-const IDENTITY_STORAGE_KEY = 'warp_identity_v2';
 const SOUND_STORAGE_KEY = 'warp_sound_v1';
 const DESKTOP_NOTIF_STORAGE_KEY = 'warp_desktop_notif_v1';
-
-function loadStoredIdentity(): LocalIdentity | null {
-  try {
-    const raw = localStorage.getItem(IDENTITY_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as LocalIdentity;
-    if (parsed.id && parsed.name && parsed.color && parsed.sessionToken) return parsed;
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 function getInitialCodeFromUrl(): string {
   try {
@@ -44,7 +31,7 @@ function getInitialCodeFromUrl(): string {
 }
 
 export function App() {
-  const [identity, setIdentity] = useState<LocalIdentity | null>(() => loadStoredIdentity());
+  const [identity, setIdentity] = useState<LocalIdentity | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [forcePasscodeField, setForcePasscodeField] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -80,6 +67,7 @@ export function App() {
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
+  const deviceProfileTriedRef = useRef(false);
   const activeRoomRef = useRef(activeRoomId);
   const identityRef = useRef(identity);
   const soundRef = useRef(soundEnabled);
@@ -155,13 +143,11 @@ export function App() {
           setJoining(false);
           if (!res?.ok || !res.user || !res.sessionToken) {
             if (res?.kicked) {
-              localStorage.removeItem(IDENTITY_STORAGE_KEY);
               setIdentity(null);
             }
             if (res?.passcodeRequired) {
               setForcePasscodeField(true);
               if (params.sessionToken) {
-                localStorage.removeItem(IDENTITY_STORAGE_KEY);
                 setIdentity(null);
               }
             }
@@ -177,7 +163,6 @@ export function App() {
             sessionToken: res.sessionToken,
           };
 
-          localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(verifiedIdentity));
           setIdentity(verifiedIdentity);
           setEditingProfile(false);
           setJoinError(null);
@@ -221,6 +206,17 @@ export function App() {
           name: identityRef.current.name,
           color: identityRef.current.color,
         });
+      } else if (!deviceProfileTriedRef.current) {
+        // No stored session: ask the server whether this device already has a profile
+        deviceProfileTriedRef.current = true;
+        void fetch('/api/device-profile')
+          .then((r) => r.json() as Promise<{ known?: boolean; name?: string | null; color?: string | null }>)
+          .then((res) => {
+            if (res?.known && res.name && res.color) {
+              performJoin({ sessionToken: null, name: res.name, color: res.color });
+            }
+          })
+          .catch(() => {});
       }
     });
 
@@ -235,14 +231,12 @@ export function App() {
         const me = updatedUsers.find((u) => u.id === current.id);
         if (me && me.isHost !== current.isHost) {
           const next = { ...current, isHost: me.isHost };
-          localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(next));
           setIdentity(next);
         }
       }
     });
 
     socket.on('user:kicked', (payload: { reason?: string }) => {
-      localStorage.removeItem(IDENTITY_STORAGE_KEY);
       setIdentity(null);
       setRooms([]);
       setMessagesByRoom({});
