@@ -398,8 +398,18 @@ function normalizeBotConnection(params: {
   baseUrl: string;
   model: string;
 }): { provider: 'ollama' | 'openai'; baseUrl: string; model: string } {
-  const baseUrl = params.baseUrl.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\/.+/.test(baseUrl)) throw new Error('Base URL must be an http(s) URL.');
+  let baseUrl = params.baseUrl.trim();
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
+  // Validate with the URL parser instead of a regex (CodeQL js/polynomial-redos)
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(baseUrl);
+  } catch {
+    throw new Error('Base URL must be an http(s) URL.');
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new Error('Base URL must be an http(s) URL.');
+  }
   const model = params.model.trim();
   if (!model) throw new Error('Model name is required.');
   return { provider: params.provider, baseUrl, model };
