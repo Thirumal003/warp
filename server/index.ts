@@ -127,7 +127,7 @@ app.get('/api/health', (_req, res) => {
 
 // Tells a fresh client whether this device already has a profile (MAC-bound), so it can skip the join screen
 app.get('/api/device-profile', (req, res) => {
-  const profile = getUserByDeviceId(getDeviceId(req.socket.remoteAddress));
+  const profile = getUserByDeviceId(getDeviceId(req.socket.remoteAddress, req.headers));
   res.json({
     ok: true,
     known: Boolean(profile),
@@ -505,7 +505,7 @@ io.on('connection', (socket) => {
         name,
         color,
         passcodeAttempt: payload.passcode,
-        deviceId: getDeviceId(socket.handshake.address),
+        deviceId: getDeviceId(socket.handshake.address, socket.handshake.headers),
       });
 
       if (!auth.ok) {
