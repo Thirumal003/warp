@@ -36,6 +36,7 @@ import {
   touchUser,
   transferHost,
 } from './db.ts';
+import { cleanupCall, getActiveCallsForUser, registerCallHandlers } from './calls.ts';
 import type { AdminOverview, Attachment, CodeSnippet, Room, ServerInfo, UploadedFileInfo } from './types.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -464,6 +465,8 @@ function canAccessRoom(room: Room | null, userId: string): room is Room {
 }
 
 io.on('connection', (socket) => {
+  registerCallHandlers(io, socket);
+
   socket.on(
     'user:join',
     (
@@ -545,6 +548,7 @@ io.on('connection', (socket) => {
         users,
       });
 
+      socket.emit('call:snapshot', getActiveCallsForUser(user.id));
       broadcastUsers();
     }
   );
@@ -630,6 +634,7 @@ io.on('connection', (socket) => {
 
       try {
         deleteChannel(payload.roomId);
+        cleanupCall(io, payload.roomId);
         io.emit('room:deleted', { roomId: payload.roomId });
         ack?.({ ok: true });
       } catch (err) {

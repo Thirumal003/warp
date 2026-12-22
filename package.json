@@ -10,7 +10,7 @@
     "dev": "concurrently -k -n CSS,JS,SERVER -c green,magenta,cyan \"tailwindcss -i src/index.css -o dist/assets/app.css --watch\" \"node scripts/build.mjs --watch\" \"tsx watch server/index.ts\"",
     "start": "node --no-warnings --experimental-strip-types server/index.ts",
     "host": "npm run build && npm start",
-    "test": "node --import tsx --test server/db.test.ts src/utils/format.test.ts"
+    "test": "node --import tsx --test server/db.test.ts server/calls.test.ts src/utils/format.test.ts"
   },
   "dependencies": {
     "express": "^4.21.2",

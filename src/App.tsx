@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
+import { Phone, PhoneOff, Video, X } from 'lucide-react';
 import { AdminModal } from './components/AdminModal.tsx';
+import { CallOverlay } from './components/CallOverlay.tsx';
 import { ChatArea } from './components/ChatArea.tsx';
 import { CreateRoomModal } from './components/CreateRoomModal.tsx';
 import { EditRoomModal } from './components/EditRoomModal.tsx';
@@ -8,8 +10,18 @@ import { JoinModal } from './components/JoinModal.tsx';
 import { MemberList } from './components/MemberList.tsx';
 import { ShareModal } from './components/ShareModal.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
-import type { Attachment, ChatMessage, CodeSnippet, LocalIdentity, Room, UserProfile } from './types.ts';
-import { AVATAR_COLORS } from './utils/format.ts';
+import type {
+  Attachment,
+  CallParticipant,
+  ChatMessage,
+  CodeSnippet,
+  IncomingCallInfo,
+  LocalIdentity,
+  Room,
+  UserProfile,
+} from './types.ts';
+import { AVATAR_COLORS, getInitials } from './utils/format.ts';
+import { useWebRtcCall } from './utils/webrtc.ts';
 import {
   isNotificationSupported,
   registerNotificationServiceWorker,
@@ -60,6 +72,9 @@ export function App() {
   const [loadingRooms, setLoadingRooms] = useState<Record<string, boolean>>({});
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [typingByRoom, setTypingByRoom] = useState<Record<string, Record<string, string>>>({});
+  const [activeCallsByRoom, setActiveCallsByRoom] = useState<Record<string, CallParticipant[]>>({});
+  const [invitedCallLabels, setInvitedCallLabels] = useState<Record<string, string>>({});
+  const [incomingCall, setIncomingCall] = useState<IncomingCallInfo | null>(null);
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     return localStorage.getItem(SOUND_STORAGE_KEY) !== 'false';
@@ -110,6 +125,16 @@ export function App() {
   useEffect(() => {
     roomsRef.current = rooms;
   }, [rooms]);
+
+  const call = useWebRtcCall({
+    socket: socketRef.current,
+    currentUserId: identity?.id ?? null,
+    activeCallsByRoom,
+  });
+  const callRef = useRef(call);
+  useEffect(() => {
+    callRef.current = call;
+  }, [call]);
 
   const fetchHistory = useCallback((roomId: string) => {
     const socket = socketRef.current;
@@ -260,7 +285,44 @@ export function App() {
       setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
     });
 
+    socket.on('call:snapshot', (calls: Record<string, CallParticipant[]>) => {
+      setActiveCallsByRoom(calls ?? {});
+    });
+
+    socket.on(
+      'call:participants',
+      (payload: { roomId: string; participants: CallParticipant[] }) => {
+        setActiveCallsByRoom((prev) => {
+          const next = { ...prev };
+          if (!payload.participants || payload.participants.length === 0) {
+            delete next[payload.roomId];
+          } else {
+            next[payload.roomId] = payload.participants;
+          }
+          return next;
+        });
+      }
+    );
+
+    socket.on('call:incoming', (info: IncomingCallInfo) => {
+      if (callRef.current.activeRoomId === info.roomId) return;
+      if (info.roomLabel) {
+        setInvitedCallLabels((prev) => ({ ...prev, [info.roomId]: info.roomLabel! }));
+      }
+      setIncomingCall(info);
+      if (soundRef.current) {
+        playNotificationChime();
+      }
+    });
+
+    socket.on('call:incoming:cancelled', (payload: { roomId: string }) => {
+      setIncomingCall((prev) => (prev?.roomId === payload.roomId ? null : prev));
+    });
+
     socket.on('room:deleted', (payload: { roomId: string }) => {
+      if (callRef.current.activeRoomId === payload.roomId) {
+        callRef.current.leaveCall();
+      }
       setRooms((prev) => {
         const next = prev.filter((r) => r.id !== payload.roomId);
         if (activeRoomRef.current === payload.roomId && next.length > 0) {
@@ -668,6 +730,49 @@ export function App() {
       : undefined;
   const dmPeer = dmPeerId ? users.find((u) => u.id === dmPeerId) : undefined;
 
+  const callRoom = call.activeRoomId
+    ? rooms.find((r) => r.id === call.activeRoomId) ?? null
+    : null;
+  const callRoomPeerId =
+    callRoom?.type === 'dm' && callRoom.dmKey
+      ? callRoom.dmKey.split('::').find((id) => id !== identity.id)
+      : undefined;
+  const callRoomPeer = callRoomPeerId ? users.find((u) => u.id === callRoomPeerId) : undefined;
+  const callParticipants = call.activeRoomId ? activeCallsByRoom[call.activeRoomId] ?? [] : [];
+  const callRoomLabel =
+    callRoom?.type === 'dm'
+      ? callParticipants.length > 2
+        ? `Group call (${callParticipants.length})`
+        : callRoomPeer?.name ?? 'Direct Call'
+      : callRoom
+        ? `#${callRoom.name}`
+        : call.activeRoomId
+          ? invitedCallLabels[call.activeRoomId] || `Group call (${callParticipants.length || 1})`
+          : 'Call';
+
+  const handleStartCall = (roomId: string, withVideo: boolean) => {
+    setIncomingCall((prev) => (prev?.roomId === roomId ? null : prev));
+    void call.joinCall(roomId, { withVideo });
+  };
+
+  const handleInviteToCall = (targetUserId: string): Promise<string | null> => {
+    return new Promise((resolve) => {
+      const socket = socketRef.current;
+      const roomId = callRef.current.activeRoomId;
+      if (!socket || !roomId) {
+        resolve('Not in an active call.');
+        return;
+      }
+      socket.emit(
+        'call:invite',
+        { roomId, targetUserId },
+        (res: { ok: boolean; error?: string }) => {
+          resolve(res?.ok ? null : res?.error || 'Could not invite member.');
+        }
+      );
+    });
+  };
+
   const activeMessages = activeRoom ? messagesByRoom[activeRoom.id] ?? [] : [];
   const typingUsers = activeRoom ? Object.values(typingByRoom[activeRoom.id] ?? {}) : [];
   const onlineCount = users.filter((u) => u.online && u.id !== 'system').length;
@@ -681,6 +786,7 @@ export function App() {
         users={users}
         activeRoomId={activeRoom?.id ?? ''}
         unreadCounts={unreadCounts}
+        activeCallsByRoom={activeCallsByRoom}
         soundEnabled={soundEnabled}
         notificationsEnabled={notificationsEnabled}
         connected={connected}
@@ -705,6 +811,12 @@ export function App() {
         currentUser={identity}
         typingUsers={typingUsers}
         onlineCount={onlineCount}
+        activeCallCount={activeRoom ? activeCallsByRoom[activeRoom.id]?.length ?? 0 : 0}
+        inCallHere={Boolean(activeRoom && call.activeRoomId === activeRoom.id)}
+        onStartCall={
+          activeRoom ? (withVideo) => handleStartCall(activeRoom.id, withVideo) : undefined
+        }
+        onLeaveCall={call.leaveCall}
         onOpenLeftSidebar={() => setLeftDrawerOpen(true)}
         onOpenRightSidebar={() => setRightDrawerOpen(true)}
         onSendMessage={handleSendMessage}
@@ -723,6 +835,100 @@ export function App() {
         onStartDm={handleStartDm}
         onKickUser={handleKickUser}
       />
+
+      {call.activeRoomId && (
+        <CallOverlay
+          roomLabel={callRoomLabel}
+          currentUserId={identity.id}
+          users={users}
+          participants={callParticipants}
+          localCameraStream={call.localCameraStream}
+          localScreenStream={call.localScreenStream}
+          remoteMedia={call.remoteMedia}
+          audioMuted={call.audioMuted}
+          videoEnabled={call.videoEnabled}
+          screenSharing={call.screenSharing}
+          error={call.error}
+          onToggleMute={() => void call.toggleMute()}
+          onToggleVideo={() => void call.toggleVideo()}
+          onToggleScreenShare={() => void call.toggleScreenShare()}
+          onInviteUser={handleInviteToCall}
+          onLeave={call.leaveCall}
+          onClearError={call.clearError}
+        />
+      )}
+
+      {!call.activeRoomId && call.error && (
+        <div className="fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-amber-500/35 bg-[#1a1b22] px-4 py-3 text-xs text-amber-200 shadow-2xl">
+          <span>{call.error}</span>
+          <button
+            type="button"
+            onClick={call.clearError}
+            className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {incomingCall && !call.activeRoomId && (
+        <div className="fixed bottom-4 right-4 z-50 w-72 rounded-2xl border border-emerald-500/35 bg-[#16171d] p-4 shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ring-2 ring-emerald-400/50 animate-pulse"
+              style={{ backgroundColor: incomingCall.fromColor }}
+            >
+              {getInitials(incomingCall.fromName)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold text-zinc-100">
+                {incomingCall.fromName}
+              </div>
+              <div className="text-xs text-emerald-300">
+                {incomingCall.isGroupInvite && incomingCall.roomLabel
+                  ? `Invited you to ${incomingCall.roomLabel}`
+                  : `Incoming ${incomingCall.withVideo ? 'video' : 'audio'} call…`}
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (rooms.some((r) => r.id === incomingCall.roomId)) {
+                  handleSelectRoom(incomingCall.roomId);
+                }
+                handleStartCall(incomingCall.roomId, false);
+              }}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+            >
+              <Phone className="h-3.5 w-3.5" />
+              Audio
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (rooms.some((r) => r.id === incomingCall.roomId)) {
+                  handleSelectRoom(incomingCall.roomId);
+                }
+                handleStartCall(incomingCall.roomId, true);
+              }}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+            >
+              <Video className="h-3.5 w-3.5" />
+              Video
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncomingCall(null)}
+              title="Dismiss"
+              className="rounded-xl bg-zinc-800 p-2 text-zinc-300 hover:bg-rose-500/20 hover:text-rose-300"
+            >
+              <PhoneOff className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {editingProfile && (
         <JoinModal

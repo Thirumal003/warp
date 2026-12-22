@@ -87,6 +87,27 @@ export interface AdminChannelInfo extends Room {
   messageCount: number;
 }
 
+export interface CallParticipant {
+  userId: string;
+  name: string;
+  color: string;
+  audioMuted: boolean;
+  videoEnabled: boolean;
+  screenSharing: boolean;
+  screenStreamId?: string | null;
+  joinedAt: number;
+}
+
+export interface IncomingCallInfo {
+  roomId: string;
+  fromUserId: string;
+  fromName: string;
+  fromColor: string;
+  withVideo: boolean;
+  roomLabel?: string;
+  isGroupInvite?: boolean;
+}
+
 export interface AdminOverview {
   stats: {
     totalUsers: number;

@@ -9,11 +9,13 @@ import {
   Menu,
   MessageSquareText,
   Paperclip,
+  Phone,
   Search,
   SendHorizontal,
   Smile,
   UploadCloud,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import type {
@@ -43,6 +45,10 @@ interface ChatAreaProps {
   currentUser: LocalIdentity;
   typingUsers: string[];
   onlineCount: number;
+  activeCallCount?: number;
+  inCallHere?: boolean;
+  onStartCall?: (withVideo: boolean) => void;
+  onLeaveCall?: () => void;
   onOpenLeftSidebar: () => void;
   onOpenRightSidebar: () => void;
   onSendMessage: (
@@ -65,6 +71,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   currentUser,
   typingUsers,
   onlineCount,
+  activeCallCount = 0,
+  inCallHere = false,
+  onStartCall,
+  onLeaveCall,
   onOpenLeftSidebar,
   onOpenRightSidebar,
   onSendMessage,
@@ -364,6 +374,51 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {room && onStartCall && (
+            <div className="flex items-center gap-1">
+              {inCallHere ? (
+                <button
+                  type="button"
+                  onClick={onLeaveCall}
+                  title="Leave active call"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/15 px-2.5 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/25"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-pulse" />
+                  <span className="hidden sm:inline">Leave</span>
+                </button>
+              ) : activeCallCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onStartCall(false)}
+                  title="Join ongoing call"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/25"
+                >
+                  <Phone className="h-3.5 w-3.5" />
+                  <span>Join ({activeCallCount})</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onStartCall(false)}
+                    title="Start audio call"
+                    className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-emerald-300"
+                  >
+                    <Phone className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onStartCall(true)}
+                    title="Start video call"
+                    className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-indigo-300"
+                  >
+                    <Video className="h-4 w-4" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
           {searchOpen ? (
             <div className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-[#111215] px-2.5 py-1">
               <Search className="h-3.5 w-3.5 text-zinc-400" />

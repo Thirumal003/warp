@@ -1,6 +1,6 @@
 import React from 'react';
-import { Bell, BellOff, Crown, Hash, MessageSquare, Pencil, Plus, Settings, Shield, Volume2, VolumeX, Wifi, X } from 'lucide-react';
-import type { LocalIdentity, Room, UserProfile } from '../types.ts';
+import { Bell, BellOff, Crown, Hash, MessageSquare, Pencil, Phone, Plus, Settings, Shield, Volume2, VolumeX, Wifi, X } from 'lucide-react';
+import type { CallParticipant, LocalIdentity, Room, UserProfile } from '../types.ts';
 import { getInitials } from '../utils/format.ts';
 
 interface SidebarProps {
@@ -9,6 +9,7 @@ interface SidebarProps {
   users: UserProfile[];
   activeRoomId: string;
   unreadCounts: Record<string, number>;
+  activeCallsByRoom?: Record<string, CallParticipant[]>;
   soundEnabled: boolean;
   notificationsEnabled: boolean;
   connected: boolean;
@@ -31,6 +32,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   users,
   activeRoomId,
   unreadCounts,
+  activeCallsByRoom = {},
   soundEnabled,
   notificationsEnabled,
   connected,
@@ -133,6 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {channels.map((room) => {
               const active = room.id === activeRoomId;
               const unread = unreadCounts[room.id] || 0;
+              const callCount = activeCallsByRoom[room.id]?.length ?? 0;
               return (
                 <div
                   key={room.id}
@@ -160,6 +163,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className="truncate">{room.name}</span>
                   </button>
                   <div className="flex items-center gap-1">
+                    {callCount > 0 && (
+                      <span
+                        title={`${callCount} in call`}
+                        className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-300"
+                      >
+                        <Phone className="h-2.5 w-2.5" />
+                        {callCount}
+                      </span>
+                    )}
                     {unread > 0 && !active && (
                       <span className="rounded-full bg-indigo-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
                         {unread > 99 ? '99+' : unread}
@@ -197,6 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               const peerName = peer?.name ?? 'Direct Message';
               const peerColor = peer?.color ?? '#6366f1';
               const peerOnline = peer?.online ?? false;
+              const callCount = activeCallsByRoom[room.id]?.length ?? 0;
 
               return (
                 <button
@@ -225,11 +238,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </span>
                     <span className="truncate">{peerName}</span>
                   </span>
-                  {unread > 0 && !active && (
-                    <span className="ml-2 rounded-full bg-indigo-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-                      {unread > 99 ? '99+' : unread}
-                    </span>
-                  )}
+                  <span className="ml-2 flex items-center gap-1">
+                    {callCount > 0 && (
+                      <span
+                        title={`${callCount} in call`}
+                        className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-300"
+                      >
+                        <Phone className="h-2.5 w-2.5" />
+                        {callCount}
+                      </span>
+                    )}
+                    {unread > 0 && !active && (
+                      <span className="rounded-full bg-indigo-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                        {unread > 99 ? '99+' : unread}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
