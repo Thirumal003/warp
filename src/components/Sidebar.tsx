@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, BellOff, Crown, Hash, MessageSquare, Pencil, Plus, Settings, Shield, Volume2, VolumeX, Wifi, X } from 'lucide-react';
+import { Bell, BellOff, Crown, Gamepad2, Grid3X3, Hash, MessageSquare, Pencil, Plus, Settings, Shield, Trophy, Volume2, VolumeX, Wifi, X } from 'lucide-react';
 import type { LocalIdentity, Room, UserProfile } from '../types.ts';
 import { getInitials } from '../utils/format.ts';
 
@@ -19,6 +19,9 @@ interface SidebarProps {
   onEditRoom: (room: Room) => void;
   onOpenShare: () => void;
   onOpenAdmin: () => void;
+  onOpenRace: () => void;
+  onOpenSnake: () => void;
+  onOpenSudoku: () => void;
   onEditProfile: () => void;
   onToggleSound: () => void;
   onToggleNotifications: () => void;
@@ -41,6 +44,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onEditRoom,
   onOpenShare,
   onOpenAdmin,
+  onOpenRace,
+  onOpenSnake,
+  onOpenSudoku,
   onEditProfile,
   onToggleSound,
   onToggleNotifications,
@@ -96,6 +102,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <Wifi className="h-3.5 w-3.5" />
           Share LAN Invite Link
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onOpenRace();
+            onCloseMobile();
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
+        >
+          <Trophy className="h-3.5 w-3.5" />
+          Marble Race
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onOpenSnake();
+            onCloseMobile();
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+        >
+          <Gamepad2 className="h-3.5 w-3.5" />
+          Snake Arena
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onOpenSudoku();
+            onCloseMobile();
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-300 transition hover:bg-violet-500/20"
+        >
+          <Grid3X3 className="h-3.5 w-3.5" />
+          Sudoku Race
         </button>
         {currentUser.isHost && (
           <button

@@ -36,6 +36,9 @@ import {
   touchUser,
   transferHost,
 } from './db.ts';
+import { registerRaceHandlers } from './race.ts';
+import { registerSnakeHandlers } from './snake.ts';
+import { registerSudokuHandlers } from './sudoku.ts';
 import type { AdminOverview, Attachment, CodeSnippet, Room, ServerInfo, UploadedFileInfo } from './types.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -464,6 +467,10 @@ function canAccessRoom(room: Room | null, userId: string): room is Room {
 }
 
 io.on('connection', (socket) => {
+  registerRaceHandlers(io, socket);
+  registerSnakeHandlers(io, socket);
+  registerSudokuHandlers(io, socket);
+
   socket.on(
     'user:join',
     (

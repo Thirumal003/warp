@@ -10,6 +10,7 @@ Built with React 19, TypeScript, Tailwind CSS, Express, Socket.IO and Node's bui
 - **Real-time** — live updates via Socket.IO, typing/presence, notifications and sounds
 - **Rich messages** — Markdown, code blocks with syntax highlighting (highlight.js), code snippet cards, emoji and GIF picker
 - **File sharing** — drag-and-drop attachments up to 25 MB
+- **Built-in LAN mini-games** — **Snake / Tron Arena** (power-ups, shrinking border, mobile touch/swipe), **Marble Race** (3D obstacle course with bumpers, sweepers, split lanes, live standings, auto-respawn), and **Sudoku Race** (unique puzzles, Easy/Medium/Hard, live progress bars, pencil notes, `+15s` mistake penalty)
 - **Access control** — optional server passcode, host recovery key, admin panel (users, rooms, message purge), kick/unkick, host transfer
 - **AI members** — connect local Ollama or OpenAI-compatible servers (llama.cpp, LM Studio, vLLM) as chat members; ping them with `@Name` in any channel or message them directly (host configures in the admin panel)
 - **Zero-config storage** — everything in a single `data/chat.sqlite` file plus `data/uploads/`

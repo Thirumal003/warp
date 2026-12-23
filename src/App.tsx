@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { AdminModal } from './components/AdminModal.tsx';
 import { ChatArea } from './components/ChatArea.tsx';
@@ -6,6 +6,8 @@ import { CreateRoomModal } from './components/CreateRoomModal.tsx';
 import { EditRoomModal } from './components/EditRoomModal.tsx';
 import { JoinModal } from './components/JoinModal.tsx';
 import { MemberList } from './components/MemberList.tsx';
+import { SnakeGame } from './components/SnakeGame.tsx';
+import { SudokuGame } from './components/SudokuGame.tsx';
 import { ShareModal } from './components/ShareModal.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import type { Attachment, ChatMessage, CodeSnippet, LocalIdentity, Room, UserProfile } from './types.ts';
@@ -17,6 +19,10 @@ import {
   showDesktopNotification,
 } from './utils/notifications.ts';
 import { playNotificationChime } from './utils/sound.ts';
+
+const MarbleRace = lazy(() =>
+  import('./components/MarbleRace.tsx').then((m) => ({ default: m.MarbleRace }))
+);
 
 const IDENTITY_STORAGE_KEY = 'warp_identity_v2';
 const SOUND_STORAGE_KEY = 'warp_sound_v1';
@@ -76,6 +82,9 @@ export function App() {
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
+  const [showRace, setShowRace] = useState(false);
+  const [showSnake, setShowSnake] = useState(false);
+  const [showSudoku, setShowSudoku] = useState(false);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
 
@@ -691,6 +700,9 @@ export function App() {
         onEditRoom={(r) => setEditingRoom(r)}
         onOpenShare={() => setShowShareModal(true)}
         onOpenAdmin={() => setShowAdminModal(true)}
+        onOpenRace={() => setShowRace(true)}
+        onOpenSnake={() => setShowSnake(true)}
+        onOpenSudoku={() => setShowSudoku(true)}
         onEditProfile={() => setEditingProfile(true)}
         onToggleSound={() => setSoundEnabled((v) => !v)}
         onToggleNotifications={() => void handleToggleNotifications()}
@@ -723,6 +735,41 @@ export function App() {
         onStartDm={handleStartDm}
         onKickUser={handleKickUser}
       />
+
+      {showRace && identity && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1b1d2a] text-sm text-zinc-300">
+              Loading Marble Race...
+            </div>
+          }
+        >
+          <MarbleRace
+            socket={socketRef.current!}
+            roomId={activeRoom?.id ?? 'general'}
+            userId={identity.id}
+            onClose={() => setShowRace(false)}
+          />
+        </Suspense>
+      )}
+
+      {showSnake && identity && (
+        <SnakeGame
+          socket={socketRef.current!}
+          roomId={activeRoom?.id ?? 'general'}
+          userId={identity.id}
+          onClose={() => setShowSnake(false)}
+        />
+      )}
+
+      {showSudoku && identity && (
+        <SudokuGame
+          socket={socketRef.current!}
+          roomId={activeRoom?.id ?? 'general'}
+          userId={identity.id}
+          onClose={() => setShowSudoku(false)}
+        />
+      )}
 
       {editingProfile && (
         <JoinModal

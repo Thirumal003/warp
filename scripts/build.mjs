@@ -17,10 +17,18 @@ if (fs.existsSync(swSrc)) {
   fs.copyFileSync(swSrc, path.join(distDir, 'sw.js'));
 }
 
+// Clear stale JS bundles/chunks without touching app.css (written by Tailwind watch)
+for (const entry of fs.readdirSync(assetsDir)) {
+  if (entry.endsWith('.js') || entry.endsWith('.js.map')) {
+    fs.rmSync(path.join(assetsDir, entry), { force: true });
+  }
+}
+
 const options = {
-  entryPoints: [path.resolve(process.cwd(), 'src/main.tsx')],
+  entryPoints: { app: path.resolve(process.cwd(), 'src/main.tsx') },
   bundle: true,
-  outfile: path.join(assetsDir, 'app.js'),
+  outdir: assetsDir,
+  splitting: true,
   format: 'esm',
   jsx: 'automatic',
   minify: !watch,
