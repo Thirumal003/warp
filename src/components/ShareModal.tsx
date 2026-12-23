@@ -250,6 +250,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             </div>
             Run a tunnel like <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-200">cloudflared tunnel --url {window.location.origin}</code> or{' '}
             <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-200">ngrok http {window.location.port || '3000'}</code> (or use Tailscale) to get a shareable HTTPS link.
+            <div className="mt-2 border-t border-zinc-800/60 pt-2 text-zinc-400">
+              For <strong className="text-zinc-200">local voice/video calls &amp; screen share</strong> on LAN devices, start Warp with <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-200">npm run host:https</code> (auto self-signed TLS cert) or pass <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-200">--tls-cert</code> / <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-200">--tls-key</code>.
+            </div>
           </div>
         </div>
       </div>

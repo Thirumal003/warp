@@ -7,6 +7,49 @@ import test from 'node:test';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'warp-calls-test-'));
 
 const { _canAccessCall, _canAccessRoom, _formatDuration } = await import('./calls.ts');
+const { loadOrCreateTlsConfig, parseTlsCliOptions } = await import('./tls.ts');
+
+test('parseTlsCliOptions parses flags and env vars', () => {
+  assert.deepEqual(parseTlsCliOptions([], {}), {
+    httpsEnabled: false,
+    certPath: null,
+    keyPath: null,
+  });
+
+  assert.deepEqual(parseTlsCliOptions(['--https'], {}), {
+    httpsEnabled: true,
+    certPath: null,
+    keyPath: null,
+  });
+
+  assert.deepEqual(parseTlsCliOptions(['--tls-cert=a.pem', '--tls-key', 'b.pem'], {}), {
+    httpsEnabled: true,
+    certPath: 'a.pem',
+    keyPath: 'b.pem',
+  });
+
+  assert.deepEqual(parseTlsCliOptions([], { HTTPS: 'true' }), {
+    httpsEnabled: true,
+    certPath: null,
+    keyPath: null,
+  });
+});
+
+test('loadOrCreateTlsConfig generates and caches a self-signed cert', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'warp-tls-test-'));
+  const first = await loadOrCreateTlsConfig({ dataDir: dir, certPath: null, keyPath: null });
+  assert.equal(first.source, 'self-signed');
+  assert.match(first.cert, /BEGIN CERTIFICATE/);
+  assert.match(first.key, /BEGIN (EC )?PRIVATE KEY/);
+
+  const second = await loadOrCreateTlsConfig({ dataDir: dir, certPath: null, keyPath: null });
+  assert.equal(second.cert, first.cert);
+  assert.equal(second.key, first.key);
+
+  await assert.rejects(() =>
+    loadOrCreateTlsConfig({ dataDir: dir, certPath: first.certPath, keyPath: null })
+  );
+});
 
 test('call room access control and duration formatting', () => {
   const channel = {

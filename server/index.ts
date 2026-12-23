@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
@@ -37,12 +38,24 @@ import {
   transferHost,
 } from './db.ts';
 import { cleanupCall, getActiveCallsForUser, registerCallHandlers } from './calls.ts';
+import { loadOrCreateTlsConfig, parseTlsCliOptions } from './tls.ts';
 import type { AdminOverview, Attachment, CodeSnippet, Room, ServerInfo, UploadedFileInfo } from './types.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-const uploadsDir = path.resolve(process.cwd(), 'data', 'uploads');
+const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), 'data'));
+const uploadsDir = path.join(dataDir, 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
+
+const tlsCli = parseTlsCliOptions(process.argv.slice(2), process.env);
+const tlsConfig = tlsCli.httpsEnabled
+  ? await loadOrCreateTlsConfig({
+      dataDir,
+      certPath: tlsCli.certPath,
+      keyPath: tlsCli.keyPath,
+    })
+  : null;
+const PROTOCOL = tlsConfig ? 'https' : 'http';
 
 function initStartupPasscode(): void {
   const args = process.argv.slice(2);
@@ -104,7 +117,7 @@ app.use(
   })
 );
 
-function getLanUrls(port: number): string[] {
+function getLanUrls(port: number, protocol = PROTOCOL): string[] {
   const nets = os.networkInterfaces();
   const urls: string[] = [];
 
@@ -113,7 +126,7 @@ function getLanUrls(port: number): string[] {
     if (!interfaces) continue;
     for (const iface of interfaces) {
       if (iface.family === 'IPv4' && !iface.internal) {
-        urls.push(`http://${iface.address}:${port}`);
+        urls.push(`${protocol}://${iface.address}:${port}`);
       }
     }
   }
@@ -126,14 +139,16 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/info', (req, res) => {
   const displayPort = Number(req.headers['x-forwarded-port']) || PORT;
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const protocol = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : PROTOCOL;
   const token = String(req.headers['x-session-token'] || '');
   const user = getUserByToken(token);
   const currentPasscode = getPasscode();
 
   const info: ServerInfo = {
     port: displayPort,
-    localUrl: `http://localhost:${displayPort}`,
-    lanUrls: getLanUrls(displayPort),
+    localUrl: `${protocol}://localhost:${displayPort}`,
+    lanUrls: getLanUrls(displayPort, protocol),
     passcodeRequired: Boolean(currentPasscode),
     ...(user && !user.kicked && user.isHost && currentPasscode ? { passcode: currentPasscode } : {}),
   };
@@ -437,7 +452,9 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-const httpServer = http.createServer(app);
+const httpServer = tlsConfig
+  ? https.createServer({ key: tlsConfig.key, cert: tlsConfig.cert }, app)
+  : http.createServer(app);
 const io = new Server(httpServer, {
   cors: {
     origin: '*',
@@ -1009,11 +1026,25 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   const hostKey = getHostRecoveryKey();
   console.log('');
   console.log('  Warp server is running!');
-  console.log(`  Local:    http://localhost:${PORT}`);
+  console.log(`  Local:    ${PROTOCOL}://localhost:${PORT}`);
   if (lanUrls.length > 0) {
     for (const url of lanUrls) {
       console.log(`  Network:  ${url}  (share with anyone on your Wi-Fi/LAN)`);
     }
+  }
+  if (tlsConfig) {
+    console.log(
+      `  TLS:      Enabled (${tlsConfig.source === 'self-signed' ? `auto self-signed: ${tlsConfig.certPath}` : tlsConfig.certPath})`
+    );
+    if (tlsConfig.source === 'self-signed') {
+      console.log(
+        '  Note:     Accept the browser security prompt once per device for LAN calls & screen share.'
+      );
+    }
+  } else {
+    console.log(
+      '  TLS:      Off (pass --https for LAN mic/camera/screen share)'
+    );
   }
   console.log(
     `  Passcode: ${activePasscode ? 'Enabled (required to join)' : 'Off (open on local network)'}`

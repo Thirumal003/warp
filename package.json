@@ -9,7 +9,9 @@
     "build": "tsc --noEmit && npm run build:css && npm run build:js",
     "dev": "concurrently -k -n CSS,JS,SERVER -c green,magenta,cyan \"tailwindcss -i src/index.css -o dist/assets/app.css --watch\" \"node scripts/build.mjs --watch\" \"tsx watch server/index.ts\"",
     "start": "node --no-warnings --experimental-strip-types server/index.ts",
+    "start:https": "node --no-warnings --experimental-strip-types server/index.ts --https",
     "host": "npm run build && npm start",
+    "host:https": "npm run build && npm run start:https",
     "test": "node --import tsx --test server/db.test.ts server/calls.test.ts src/utils/format.test.ts"
   },
   "dependencies": {
@@ -18,6 +20,7 @@
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "selfsigned": "^5.5.0",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1"
   },

@@ -41,7 +41,14 @@ You can set the passcode and host recovery key at startup:
 npm start -- --passcode=letmein --host-secret=supersecret
 ```
 
+```bash
+# build and start with auto-generated local HTTPS (for LAN audio/video/screen share)
+npm run host:https
+```
+
 - `PORT` environment variable overrides the default port (3000)
+- `--https` (or `HTTPS=true`) enables local HTTPS with an auto-generated self-signed cert in `data/tls/` (required by browsers for mic, camera, and screen share on LAN URLs)
+- `--tls-cert=<path>` / `--tls-key=<path>` (or `TLS_CERT` / `TLS_KEY`) uses your own certificate (e.g. from `mkcert` for zero browser warnings)
 - `--passcode=<value>` (or `--passcode <value>`) requires the passcode to join
 - `--host-secret=<value>` (or `--host-secret <value>`) sets the host recovery key
 

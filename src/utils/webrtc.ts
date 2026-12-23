@@ -46,7 +46,7 @@ export interface UseWebRtcCallResult {
 
 function secureContextHint(): string {
   if (typeof window !== 'undefined' && !window.isSecureContext) {
-    return 'Mic, camera, and screen share require HTTPS on LAN URLs. Use localhost or a secure context.';
+    return 'Mic, camera, and screen share require HTTPS on LAN URLs. Restart Warp with --https (or use localhost).';
   }
   return 'Media devices are not available in this browser.';
 }
