@@ -23,6 +23,7 @@ interface SidebarProps {
   onToggleSound: () => void;
   onToggleNotifications: () => void;
   onStartDm: (userId: string) => void;
+  onOpenPlatformer?: (roomId: string) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -45,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleSound,
   onToggleNotifications,
   onStartDm,
+  onOpenPlatformer,
 }) => {
   const channels = rooms.filter((r) => r.type === 'channel');
   const dmRooms = rooms.filter((r) => r.type === 'dm');
@@ -108,6 +110,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <Shield className="h-3.5 w-3.5" />
             Host Admin Portal
+          </button>
+        )}
+        {activeRoomId && onOpenPlatformer && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenPlatformer(activeRoomId);
+              onCloseMobile();
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3 py-2 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2L8 6v12h8V6l-4-4zm0 2.31L14.69 6 12 8.69 9.31 6 12 4.31zM20 10h-8v2h8v-2zm0 4h-8v2h8v-2z"/>
+            </svg>
+            Play Platformer
           </button>
         )}
       </div>

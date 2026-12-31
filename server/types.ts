@@ -74,6 +74,13 @@ export interface UploadedFileInfo {
   createdAt: number;
 }
 
+export interface Game {
+  id: string
+  roomId: string
+  toJSON(): object
+  destroy(): void
+}
+
 export interface AdminChannelInfo extends Room {
   messageCount: number;
 }

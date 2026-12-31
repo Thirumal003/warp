@@ -37,6 +37,16 @@ import {
   transferHost,
 } from './db.ts';
 import type { AdminOverview, Attachment, CodeSnippet, Room, ServerInfo, UploadedFileInfo } from './types.ts';
+import {
+  createPlatformerGame,
+  getOrCreatePlatformerGame,
+  destroyPlatformerGame,
+  getPlatformerGame,
+} from './platformer.js';
+import type { Game } from './types.js';
+
+// Map of roomId to active games
+const roomGames = new Map<string, Map<string, Game>>();
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -630,6 +640,8 @@ io.on('connection', (socket) => {
 
       try {
         deleteChannel(payload.roomId);
+        // Cleanup games for this room
+        destroyPlatformerGame(payload.roomId);
         io.emit('room:deleted', { roomId: payload.roomId });
         ack?.({ ok: true });
       } catch (err) {
@@ -982,9 +994,106 @@ io.on('connection', (socket) => {
     });
   });
 
+  // Platformer Game handlers
+  socket.on('joinPlatformer', (payload: { roomId: string; userId?: string; name?: string; color?: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    const userName = socket.data.userName as string | undefined;
+    const userColor = socket.data.userColor as string | undefined;
+    
+    if (!userId) {
+      ack?.({ ok: false, error: 'Not authenticated.' });
+      return;
+    }
+
+    const roomId = payload.roomId || roomId;
+    const room = getRoomById(roomId);
+    if (!room) {
+      ack?.({ ok: false, error: 'Room not found.' });
+      return;
+    }
+
+    const name = payload.name || userName || userId;
+    const color = payload.color || userColor || '#8b5cf6';
+    
+    const game = getOrCreatePlatformerGame(roomId);
+    game.addPlayer(payload.userId || userId, name, color);
+    
+    // Join room if not already in it
+    socket.join(`room:${roomId}`);
+    
+    ack?.({ ok: true });
+  });
+
+  socket.on('leavePlatformer', (payload: { roomId: string; userId?: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    
+    if (!userId) {
+      ack?.({ ok: false, error: 'Not authenticated.' });
+      return;
+    }
+
+    const roomId = payload.roomId;
+    const game = getPlatformerGame(roomId);
+    if (game) {
+      game.removePlayer(payload.userId || userId);
+    }
+    
+    ack?.({ ok: true });
+  });
+
+  socket.on('startPlatformer', (payload: { roomId: string; levelId?: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    
+    if (!userId) {
+      ack?.({ ok: false, error: 'Not authenticated.' });
+      return;
+    }
+
+    const roomId = payload.roomId;
+    const room = getRoomById(roomId);
+    if (!room) {
+      ack?.({ ok: false, error: 'Room not found.' });
+      return;
+    }
+
+    const game = getOrCreatePlatformerGame(roomId, payload.levelId);
+    game.start();
+    
+    ack?.({ ok: true });
+  });
+
+  socket.on('platformerInput', (payload: { roomId: string; userId?: string; input: { left?: boolean; right?: boolean; jump?: boolean } }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    
+    if (!userId) {
+      ack?.({ ok: false, error: 'Not authenticated.' });
+      return;
+    }
+
+    const roomId = payload.roomId;
+    const game = getPlatformerGame(roomId);
+    if (game) {
+      game.setInput(payload.userId || userId, payload.input);
+    }
+    
+    ack?.({ ok: true });
+  });
+
   socket.on('disconnect', () => {
     const userId = socket.data.userId as string | undefined;
     if (!userId) return;
+
+    // Cleanup platformer games
+    for (const [roomId, games] of roomGames) {
+      const platformer = games.get('platformer')
+      if (platformer) {
+        // Remove player from game
+        const game = getPlatformerGame(roomId)
+        if (game) {
+          game.removePlayer(userId)
+        }
+      }
+    }
 
     const set = onlineSockets.get(userId);
     if (set) {

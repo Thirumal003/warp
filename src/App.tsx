@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { AdminModal } from './components/AdminModal.tsx';
 import { ChatArea } from './components/ChatArea.tsx';
@@ -10,6 +10,10 @@ import { ShareModal } from './components/ShareModal.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import type { Attachment, ChatMessage, CodeSnippet, LocalIdentity, Room, UserProfile } from './types.ts';
 import { AVATAR_COLORS } from './utils/format.ts';
+
+const PlatformerGame = lazy(() =>
+  import('./components/PlatformerGame.tsx').then((m) => ({ default: m.default }))
+)
 import {
   isNotificationSupported,
   registerNotificationServiceWorker,
@@ -78,6 +82,7 @@ export function App() {
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const [showPlatformerGame, setShowPlatformerGame] = useState<string | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const activeRoomRef = useRef(activeRoomId);
@@ -592,6 +597,10 @@ export function App() {
     });
   };
 
+  const handleOpenPlatformer = (roomId: string) => {
+    setShowPlatformerGame(roomId)
+  }
+
   const handleSendMessage = (
     content: string,
     attachments: Attachment[] = [],
@@ -695,6 +704,7 @@ export function App() {
         onToggleSound={() => setSoundEnabled((v) => !v)}
         onToggleNotifications={() => void handleToggleNotifications()}
         onStartDm={handleStartDm}
+        onOpenPlatformer={handleOpenPlatformer}
       />
 
       <ChatArea
@@ -774,6 +784,13 @@ export function App() {
           onEditRoom={(r) => setEditingRoom(r)}
           onPurgeChannel={handlePurgeChannel}
           onClose={() => setShowAdminModal(false)}
+        />
+      )}
+
+      {showPlatformerGame && (
+        <PlatformerGame
+          roomId={showPlatformerGame}
+          onClose={() => setShowPlatformerGame(null)}
         />
       )}
     </div>
