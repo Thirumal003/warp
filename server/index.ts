@@ -1041,7 +1041,7 @@ io.on('connection', (socket) => {
     ack?.({ ok: true });
   });
 
-  socket.on('startPlatformer', (payload: { roomId: string; levelId?: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+  socket.on('startPlatformer', (payload: { roomId: string; levelId?: string; gameMode?: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
     const userId = socket.data.userId as string | undefined;
     
     if (!userId) {
@@ -1056,8 +1056,9 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const game = getOrCreatePlatformerGame(roomId, payload.levelId);
-    game.start();
+    const mode = (payload.gameMode as any) || 'standard'
+    const game = getOrCreatePlatformerGame(roomId, payload.levelId, mode)
+    game.start()
     
     ack?.({ ok: true });
   });
@@ -1077,6 +1078,47 @@ io.on('connection', (socket) => {
     }
     
     ack?.({ ok: true });
+  });
+
+  socket.on('platformerSelectLevel', (payload: { roomId: string; levelId: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    
+    if (!userId) {
+      ack?.({ ok: false, error: 'Not authenticated.' });
+      return;
+    }
+
+    const roomId = payload.roomId;
+    const game = getPlatformerGame(roomId);
+    if (game) {
+      const success = game.selectLevel(payload.levelId)
+      ack?.({ ok: success });
+      return;
+    }
+    
+    ack?.({ ok: false, error: 'Game not found.' });
+  });
+
+  socket.on('platformerSetMode', (payload: { roomId: string; gameMode: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    
+    if (!userId) {
+      ack?.({ ok: false, error: 'Not authenticated.' });
+      return;
+    }
+
+    const roomId = payload.roomId;
+    const game = getPlatformerGame(roomId);
+    if (game) {
+      const validModes = ['standard', 'timeTrial', 'survival', 'deathmatch', 'coinRush']
+      if (validModes.includes(payload.gameMode)) {
+        game.setGameMode(payload.gameMode as any)
+        ack?.({ ok: true });
+        return;
+      }
+    }
+    
+    ack?.({ ok: false, error: 'Invalid game mode.' });
   });
 
   socket.on('disconnect', () => {
